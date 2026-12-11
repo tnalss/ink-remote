@@ -16,9 +16,14 @@ public final class RemotePrefs {
     public static final String ENGINE_ACCESSIBILITY = "accessibility";
     public static final String ENGINE_ROOT = "root";
 
+    public static final String LANG_AUTO = "auto";
+    public static final String LANG_KO = "ko";
+    public static final String LANG_EN = "en";
+
     private static final String PREFS_NAME = "inkremote_prefs";
     private static final String KEY_MODE = "app_mode";
     private static final String KEY_ENGINE = "page_engine";
+    private static final String KEY_LANG = "app_lang";
     private static final String KEY_SHOW_LIGHT = "show_light_controls";
     private static final String KEY_SWAP_KEYS = "swap_keys";
     private static final String KEY_AUTO_WIFI = "auto_wifi";
@@ -163,5 +168,27 @@ public final class RemotePrefs {
 
     public static int getPort(Context ctx) {
         return prefs(ctx).getInt(KEY_PORT, 8765);
+    }
+
+    public static String getLanguage(Context ctx) {
+        return prefs(ctx).getString(KEY_LANG, LANG_AUTO);
+    }
+
+    public static void setLanguage(Context ctx, String lang) {
+        prefs(ctx).edit().putString(KEY_LANG, lang != null ? lang : LANG_AUTO).apply();
+    }
+
+    public static String cycleLanguage(Context ctx) {
+        String cur = getLanguage(ctx);
+        String next = LANG_AUTO.equals(cur) ? LANG_EN : (LANG_EN.equals(cur) ? LANG_KO : LANG_AUTO);
+        setLanguage(ctx, next);
+        return next;
+    }
+
+    public static boolean isKorean(Context ctx) {
+        String lang = getLanguage(ctx);
+        if (LANG_KO.equals(lang)) return true;
+        if (LANG_EN.equals(lang)) return false;
+        return "ko".equalsIgnoreCase(Locale.getDefault().getLanguage());
     }
 }

@@ -57,7 +57,9 @@ public class RemoteServerService extends Service {
     private static volatile boolean sRunning = false;
     private static volatile String sToken = "";
     private static volatile String sCurrentUrl = "";
-    private static volatile String sStatusText = "중지됨";
+    private static volatile String sCurrentIp = "";
+    private static volatile int sPortError = 0;
+    private static volatile String sStatusText = "";
     private static volatile String sLastEventText = "";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -91,7 +93,9 @@ public class RemoteServerService extends Service {
                 long elapsed = System.currentTimeMillis() - lastActivityMs;
                 if (elapsed >= limitMin * 60L * 1000L) {
                     Log.i(TAG, "Idle timeout reached (" + limitMin + "m) -> stopping");
-                    sLastEventText = "자동 종료 타이머(" + limitMin + "분)로 종료됨";
+                    sLastEventText = I18n.t(RemoteServerService.this,
+                            "자동 종료 타이머(" + limitMin + "분)로 종료됨",
+                            "Stopped by idle timer (" + limitMin + "m)");
                     stopSelf();
                     return;
                 }
@@ -119,6 +123,19 @@ public class RemoteServerService extends Service {
 
     public static String getStatusText() {
         return sStatusText;
+    }
+
+    public static String getStatusText(Context ctx) {
+        if (sPortError > 0) {
+            return I18n.t(ctx, "포트(" + sPortError + ") 열기 실패", "Failed to open port " + sPortError);
+        }
+        if (!sRunning) {
+            return I18n.t(ctx, "중지됨", "Stopped");
+        }
+        if (!TextUtils.isEmpty(sCurrentIp)) {
+            return I18n.t(ctx, "실행 중 (" + sCurrentIp + ")", "Running (" + sCurrentIp + ")");
+        }
+        return I18n.t(ctx, "Wi-Fi 연결 대기 중...", "Waiting for Wi-Fi...");
     }
 
     public static String getLastEventText() {
@@ -191,8 +208,10 @@ public class RemoteServerService extends Service {
         wifiTurnedOnByMe = false;
 
         sCurrentUrl = "";
+        sCurrentIp = "";
+        sPortError = 0;
         sToken = "";
-        sStatusText = "중지됨";
+        sStatusText = I18n.t(this, "중지됨", "Stopped");
         notifyStateChanged();
         super.onDestroy();
     }
@@ -201,6 +220,7 @@ public class RemoteServerService extends Service {
         sToken = generateToken(6);
         lastActivityMs = System.currentTimeMillis();
         sLastEventText = "";
+        sPortError = 0;
         lastNeedAccessibility = false;
         sRunning = true;
 
@@ -234,7 +254,8 @@ public class RemoteServerService extends Service {
             serverSocket = new ServerSocket(port);
         } catch (Exception e) {
             Log.e(TAG, "ServerSocket bind failed on " + port, e);
-            sStatusText = "포트(" + port + ") 열기 실패";
+            sPortError = port;
+            sStatusText = I18n.t(this, "포트(" + port + ") 열기 실패", "Failed to open port " + port);
             sRunning = false;
             notifyStateChanged();
             stopSelf();
@@ -341,11 +362,13 @@ public class RemoteServerService extends Service {
         String ip = getLocalIpv4();
         int port = RemotePrefs.getPort(this);
         if (!TextUtils.isEmpty(ip)) {
+            sCurrentIp = ip;
             sCurrentUrl = "http://" + ip + ":" + port + "/r/" + sToken;
-            sStatusText = "실행 중 (" + ip + ")";
+            sStatusText = I18n.t(this, "실행 중 (" + ip + ")", "Running (" + ip + ")");
         } else {
+            sCurrentIp = "";
             sCurrentUrl = "";
-            sStatusText = "Wi-Fi 연결 대기 중...";
+            sStatusText = I18n.t(this, "Wi-Fi 연결 대기 중...", "Waiting for Wi-Fi...");
         }
         updateForegroundNotification();
         notifyStateChanged();
@@ -355,8 +378,13 @@ public class RemoteServerService extends Service {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT);
-        String sub = !TextUtils.isEmpty(sCurrentUrl) ? sCurrentUrl : sStatusText;
-        Notification notif = Api26Helper.buildForegroundNotification(this, "InkRemote 실행 중", sub, pi);
+        String sub = !TextUtils.isEmpty(sCurrentUrl) ? sCurrentUrl : getStatusText(this);
+        Notification notif = Api26Helper.buildForegroundNotification(
+                this,
+                I18n.t(this, "InkRemote 실행 중", "InkRemote Running"),
+                sub,
+                pi
+        );
         startForeground(NOTIF_ID, notif);
     }
 
@@ -429,7 +457,11 @@ public class RemoteServerService extends Service {
             } else if ("POST".equals(method) && ("/api/" + sToken + "/next").equals(path)) {
                 lastActivityMs = System.currentTimeMillis();
                 boolean ok = triggerPageTurn(true);
-                sLastEventText = ok ? "다음 페이지 실행" : (lastNeedAccessibility ? "접근성 서비스 꺼짐" : "페이지 넘김 실패");
+                sLastEventText = ok
+                        ? I18n.t(this, "다음 페이지 실행", "Next page")
+                        : (lastNeedAccessibility
+                                ? I18n.t(this, "접근성 서비스 꺼짐", "Accessibility service is off")
+                                : I18n.t(this, "페이지 넘김 실패", "Page turn failed"));
                 notifyStateChanged();
                 byte[] json = ("{\"ok\":" + ok + ",\"action\":\"next\",\"needAccessibility\":"
                         + lastNeedAccessibility + "," + buildStateJsonFields() + "}").getBytes(UTF8);
@@ -437,7 +469,11 @@ public class RemoteServerService extends Service {
             } else if ("POST".equals(method) && ("/api/" + sToken + "/prev").equals(path)) {
                 lastActivityMs = System.currentTimeMillis();
                 boolean ok = triggerPageTurn(false);
-                sLastEventText = ok ? "이전 페이지 실행" : (lastNeedAccessibility ? "접근성 서비스 꺼짐" : "페이지 넘김 실패");
+                sLastEventText = ok
+                        ? I18n.t(this, "이전 페이지 실행", "Previous page")
+                        : (lastNeedAccessibility
+                                ? I18n.t(this, "접근성 서비스 꺼짐", "Accessibility service is off")
+                                : I18n.t(this, "페이지 넘김 실패", "Page turn failed"));
                 notifyStateChanged();
                 byte[] json = ("{\"ok\":" + ok + ",\"action\":\"prev\",\"needAccessibility\":"
                         + lastNeedAccessibility + "," + buildStateJsonFields() + "}").getBytes(UTF8);
@@ -455,7 +491,7 @@ public class RemoteServerService extends Service {
                         int delta = parseIntSafe(getQueryParam(query, "delta"), 0);
                         adjustBrightness(delta);
                     }
-                    sLastEventText = "조명 조절됨 (" + getBrightnessPct() + "%)";
+                    sLastEventText = I18n.t(this, "조명 조절됨 (" + getBrightnessPct() + "%)", "Light (" + getBrightnessPct() + "%)");
                     notifyStateChanged();
                     byte[] json = buildStateJson().getBytes(UTF8);
                     writeResponse(out, 200, "OK", "application/json; charset=utf-8", json);
@@ -468,7 +504,7 @@ public class RemoteServerService extends Service {
                 } else {
                     int delta = parseIntSafe(getQueryParam(query, "delta"), 0);
                     adjustColorTemp(delta);
-                    sLastEventText = "색온도 조절됨 (" + getColorWarmStep() + "/10)";
+                    sLastEventText = I18n.t(this, "색온도 조절됨 (" + getColorWarmStep() + "/10)", "Warmth (" + getColorWarmStep() + "/10)");
                     notifyStateChanged();
                     byte[] json = buildStateJson().getBytes(UTF8);
                     writeResponse(out, 200, "OK", "application/json; charset=utf-8", json);
@@ -476,7 +512,7 @@ public class RemoteServerService extends Service {
             } else if ("POST".equals(method) && ("/api/" + sToken + "/stop").equals(path)) {
                 byte[] json = "{\"ok\":true,\"stopping\":true}".getBytes(UTF8);
                 writeResponse(out, 200, "OK", "application/json; charset=utf-8", json);
-                sLastEventText = "원격에서 서버 종료 요청됨";
+                sLastEventText = I18n.t(this, "원격에서 서버 종료 요청됨", "Stop requested remotely");
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -839,50 +875,74 @@ public class RemoteServerService extends Service {
         int pct = getBrightnessPct();
         int warm = getColorWarmStep();
         String baseApi = "/api/" + sToken;
+        boolean ko = I18n.ko(this);
+
+        String langAttr = ko ? "ko" : "en";
+        String prevTitle = ko ? "&lt; 이전" : "&lt; Prev";
+        String prevSub = ko ? "오른쪽으로 스와이프" : "Swipe right";
+        String nextTitle = ko ? "다음 &gt;" : "Next &gt;";
+        String nextSub = ko ? "탭 또는 왼쪽으로 스와이프" : "Tap or swipe left";
+        String readyTxt = ko ? "연결 준비 완료" : "Ready";
+        String brightPrefix = ko ? "밝기 " : "Light ";
+        String offTxt = ko ? "꺼짐" : "OFF";
+        String colorPrefix = ko ? "색온도 " : "Warmth ";
+        String coolTxt = ko ? "차갑게" : "Cool";
+        String warmTxt = ko ? "따뜻하게" : "Warm";
+        String refreshTxt = ko ? "새로고침" : "Refresh";
+        String stopBtnTxt = ko ? "서버 끄기" : "Stop Server";
+        String needAccTxt = ko ? "리더기에서 InkRemote 접근성 권한을 켜주세요" : "Enable InkRemote Accessibility on the reader";
+        String lightDisabledTxt = ko ? "리더기 설정에서 조명 버튼이 꺼져 있습니다" : "Light controls are disabled on the reader";
+        String doneTxt = ko ? "완료" : "Done";
+        String failTxt = ko ? "실패" : "Failed";
+        String disconnTxt = ko ? "연결 끊김" : "Disconnected";
+        String syncTxt = ko ? "동기화됨" : "Synced";
+        String stopConfirmTxt = ko ? "InkRemote 서버를 종료할까요?" : "Stop InkRemote server?";
+        String stoppedTxt = ko ? "서버가 종료되었습니다." : "Server stopped.";
+        String stopReqTxt = ko ? "종료 요청 완료" : "Stop requested";
 
         return "<!DOCTYPE html>\n"
-                + "<html lang=\"ko\">\n<head>\n"
+                + "<html lang=\"" + langAttr + "\">\n<head>\n"
                 + "<meta charset=\"utf-8\">\n"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no\">\n"
                 + "<title>InkRemote</title>\n"
                 + "<style>\n"
                 + "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;}\n"
-                + "html,body{margin:0;padding:0;height:100%;background:#111;color:#eaeaea;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans KR',sans-serif;overflow:hidden;touch-action:manipulation;}\n"
-                + ".wrap{display:flex;flex-direction:column;height:100%;padding:12px;gap:10px;max-width:520px;margin:0 auto;}\n"
-                + ".btn{border:1px solid #333;border-radius:14px;background:#1c1c1c;color:#f2f2f2;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;}\n"
-                + ".btn:active{background:#303030;transform:scale(0.99);}\n"
-                + "#prevBtn{flex:0 0 28%;font-size:24px;}\n"
-                + "#nextBtn{flex:1 1 auto;font-size:32px;background:#222;border-color:#444;}\n"
-                + ".sub{font-size:13px;font-weight:400;color:#9a9a9a;margin-top:6px;}\n"
-                + "#statusBar{text-align:center;font-size:13px;color:#8f8f8f;padding:2px 0;min-height:18px;}\n"
-                + "#lightBar{display:" + (showLight ? "flex" : "none") + ";flex-direction:column;gap:8px;padding:10px;border:1px solid #2a2a2a;border-radius:12px;background:#171717;}\n"
+                + "html,body{margin:0;padding:0;height:100%;background:#000;color:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans KR',sans-serif;overflow:hidden;touch-action:manipulation;}\n"
+                + ".wrap{display:flex;flex-direction:column;height:100%;padding:14px;gap:10px;max-width:520px;margin:0 auto;}\n"
+                + ".btn{border:none;border-radius:18px;background:#131313;color:#ccc;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;}\n"
+                + ".btn:active{background:#2d2d2d;transform:scale(0.99);}\n"
+                + "#prevBtn{flex:0 0 28%;font-size:22px;}\n"
+                + "#nextBtn{flex:1 1 auto;font-size:28px;background:#1e1e1e;color:#fff;}\n"
+                + ".sub{font-size:12px;font-weight:400;color:#888;margin-top:6px;}\n"
+                + "#statusBar{text-align:center;font-size:13px;color:#888;padding:2px 0;min-height:18px;}\n"
+                + "#lightBar{display:" + (showLight ? "flex" : "none") + ";flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:#141414;}\n"
                 + ".lrow{display:flex;align-items:center;gap:8px;}\n"
-                + ".llabel{flex:1;font-size:14px;color:#cfcfcf;}\n"
-                + ".sbtn{min-width:58px;height:40px;border-radius:10px;border:1px solid #3a3a3a;background:#242424;color:#eee;font-size:15px;font-weight:700;cursor:pointer;}\n"
+                + ".llabel{flex:1;font-size:14px;color:#dfdfdf;}\n"
+                + ".sbtn{min-width:58px;height:38px;border-radius:10px;border:none;background:#262626;color:#f5f5f5;font-size:14px;font-weight:700;cursor:pointer;}\n"
                 + ".sbtn:active{background:#3a3a3a;}\n"
                 + ".footer{display:flex;gap:8px;}\n"
-                + ".fbtn{flex:1;height:40px;border-radius:10px;border:1px solid #2d2d2d;background:#181818;color:#aaa;font-size:13px;font-weight:600;cursor:pointer;}\n"
+                + ".fbtn{flex:1;height:40px;border-radius:12px;border:none;background:#141414;color:#999;font-size:13px;font-weight:600;cursor:pointer;}\n"
                 + "</style>\n</head>\n<body>\n"
                 + "<div class=\"wrap\" id=\"pad\">\n"
-                + "  <button class=\"btn\" id=\"prevBtn\" type=\"button\">&lt; 이전 페이지<span class=\"sub\">오른쪽으로 스와이프 가능</span></button>\n"
-                + "  <div id=\"statusBar\">연결 준비 완료</div>\n"
-                + "  <button class=\"btn\" id=\"nextBtn\" type=\"button\">다음 페이지 &gt;<span class=\"sub\">탭 또는 왼쪽으로 스와이프</span></button>\n"
+                + "  <button class=\"btn\" id=\"prevBtn\" type=\"button\">" + prevTitle + "<span class=\"sub\">" + prevSub + "</span></button>\n"
+                + "  <div id=\"statusBar\">" + readyTxt + "</div>\n"
+                + "  <button class=\"btn\" id=\"nextBtn\" type=\"button\">" + nextTitle + "<span class=\"sub\">" + nextSub + "</span></button>\n"
                 + "  <div id=\"lightBar\">\n"
                 + "    <div class=\"lrow\">\n"
-                + "      <span class=\"llabel\" id=\"brightTxt\">밝기 " + (lightOn ? pct + "%" : "꺼짐") + "</span>\n"
+                + "      <span class=\"llabel\" id=\"brightTxt\">" + brightPrefix + (lightOn ? pct + "%" : offTxt) + "</span>\n"
                 + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/light?toggle=1')\">ON/OFF</button>\n"
                 + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/light?delta=-5')\">-5%</button>\n"
                 + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/light?delta=5')\">+5%</button>\n"
                 + "    </div>\n"
                 + "    <div class=\"lrow\">\n"
-                + "      <span class=\"llabel\" id=\"colorTxt\">색온도 " + warm + " / 10</span>\n"
-                + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/color?delta=-1')\">차갑게</button>\n"
-                + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/color?delta=1')\">따뜻하게</button>\n"
+                + "      <span class=\"llabel\" id=\"colorTxt\">" + colorPrefix + warm + " / 10</span>\n"
+                + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/color?delta=-1')\">" + coolTxt + "</button>\n"
+                + "      <button class=\"sbtn\" type=\"button\" onclick=\"postApi('/color?delta=1')\">" + warmTxt + "</button>\n"
                 + "    </div>\n"
                 + "  </div>\n"
                 + "  <div class=\"footer\">\n"
-                + "    <button class=\"fbtn\" type=\"button\" onclick=\"syncState()\">상태 새로고침</button>\n"
-                + "    <button class=\"fbtn\" type=\"button\" onclick=\"stopRemote()\">리모컨 서버 끄기</button>\n"
+                + "    <button class=\"fbtn\" type=\"button\" onclick=\"syncState()\">" + refreshTxt + "</button>\n"
+                + "    <button class=\"fbtn\" type=\"button\" onclick=\"stopRemote()\">" + stopBtnTxt + "</button>\n"
                 + "  </div>\n"
                 + "</div>\n"
                 + "<script>\n"
@@ -895,31 +955,31 @@ public class RemoteServerService extends Service {
                 + "function applyState(d){\n"
                 + "  if(!d)return;\n"
                 + "  if(typeof d.showLight==='boolean'){lbEl.style.display=d.showLight?'flex':'none';}\n"
-                + "  if(typeof d.brightness==='number'){bEl.textContent='밝기 '+(d.lightOn?(d.brightness+'%'):'꺼짐');}\n"
-                + "  if(typeof d.color==='number'){cEl.textContent='색온도 '+d.color+' / 10';}\n"
+                + "  if(typeof d.brightness==='number'){bEl.textContent='" + brightPrefix + "'+(d.lightOn?(d.brightness+'%'):'" + offTxt + "');}\n"
+                + "  if(typeof d.color==='number'){cEl.textContent='" + colorPrefix + "'+d.color+' / 10';}\n"
                 + "}\n"
                 + "function postApi(p,msg){\n"
                 + "  vibe();\n"
                 + "  fetch(BASE+p,{method:'POST'}).then(function(r){return r.json();}).then(function(d){\n"
                 + "    applyState(d);\n"
-                + "    if(d.needAccessibility){stEl.textContent='리더기에서 InkRemote 접근성 권한을 켜주세요';return;}\n"
-                + "    if(d.disabled){stEl.textContent='리더기 앱 설정에서 조명 버튼이 꺼져 있습니다';return;}\n"
-                + "    stEl.textContent=msg||(d.ok?'완료':'실패');\n"
-                + "  }).catch(function(){stEl.textContent='연결 끊김 (리모컨 종료됨?)';});\n"
+                + "    if(d.needAccessibility){stEl.textContent='" + needAccTxt + "';return;}\n"
+                + "    if(d.disabled){stEl.textContent='" + lightDisabledTxt + "';return;}\n"
+                + "    stEl.textContent=msg||(d.ok?'" + doneTxt + "':'" + failTxt + "');\n"
+                + "  }).catch(function(){stEl.textContent='" + disconnTxt + "';});\n"
                 + "}\n"
                 + "function syncState(){\n"
                 + "  fetch(BASE+'/state').then(function(r){return r.json();}).then(function(d){\n"
-                + "    applyState(d);stEl.textContent='동기화됨';\n"
-                + "  }).catch(function(){stEl.textContent='연결 끊김';});\n"
+                + "    applyState(d);stEl.textContent='" + syncTxt + "';\n"
+                + "  }).catch(function(){stEl.textContent='" + disconnTxt + "';});\n"
                 + "}\n"
                 + "function stopRemote(){\n"
-                + "  if(!confirm('InkRemote 서버를 종료할까요?'))return;\n"
+                + "  if(!confirm('" + stopConfirmTxt + "'))return;\n"
                 + "  fetch(BASE+'/stop',{method:'POST'}).then(function(){\n"
-                + "    stEl.textContent='리모컨 서버가 종료되었습니다.';\n"
-                + "  }).catch(function(){stEl.textContent='종료 요청 완료';});\n"
+                + "    stEl.textContent='" + stoppedTxt + "';\n"
+                + "  }).catch(function(){stEl.textContent='" + stopReqTxt + "';});\n"
                 + "}\n"
-                + "document.getElementById('nextBtn').addEventListener('click',function(){postApi('/next','다음 페이지 >');});\n"
-                + "document.getElementById('prevBtn').addEventListener('click',function(){postApi('/prev','< 이전 페이지');});\n"
+                + "document.getElementById('nextBtn').addEventListener('click',function(){postApi('/next','" + nextTitle + "');});\n"
+                + "document.getElementById('prevBtn').addEventListener('click',function(){postApi('/prev','" + prevTitle + "');});\n"
                 + "var sx=0,sy=0;\n"
                 + "var pad=document.getElementById('pad');\n"
                 + "pad.addEventListener('touchstart',function(e){if(e.touches.length===1){sx=e.touches[0].clientX;sy=e.touches[0].clientY;}},{passive:true});\n"
@@ -927,7 +987,7 @@ public class RemoteServerService extends Service {
                 + "  if(!e.changedTouches||e.changedTouches.length!==1)return;\n"
                 + "  var dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;\n"
                 + "  if(Math.abs(dx)>55 && Math.abs(dx)>Math.abs(dy)*1.3){\n"
-                + "    if(dx<0){postApi('/next','다음 페이지 >');}else{postApi('/prev','< 이전 페이지');}\n"
+                + "    if(dx<0){postApi('/next','" + nextTitle + "');}else{postApi('/prev','" + prevTitle + "');}\n"
                 + "  }\n"
                 + "},{passive:true});\n"
                 + "setInterval(syncState,8000);\n"

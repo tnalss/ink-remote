@@ -48,11 +48,16 @@ public final class Api28BtHidHelper {
     }
 
     public static String getPresetLabel(int preset) {
+        return getPresetLabel(null, preset);
+    }
+
+    public static String getPresetLabel(Context ctx, int preset) {
+        boolean ko = ctx == null || I18n.ko(ctx);
         switch (preset) {
-            case 1: return "좌/우 화살표";
-            case 2: return "볼륨 상/하";
-            case 3: return "상/하 화살표";
-            default: return "PageUp/Dn";
+            case 1: return ko ? "좌/우 화살표" : "Left / Right Arrows";
+            case 2: return ko ? "볼륨 상/하" : "Volume Up / Down";
+            case 3: return ko ? "상/하 화살표" : "Up / Down Arrows";
+            default: return ko ? "PageUp/Dn" : "PageUp / PageDn";
         }
     }
 
@@ -61,13 +66,13 @@ public final class Api28BtHidHelper {
     public void start(Context ctx, Listener listener) {
         if (!isSupported()) {
             if (listener != null) {
-                listener.onStateChanged("Android 9 이상 폰에서만 지원됩니다", false, "");
+                listener.onStateChanged(I18n.t(ctx, "Android 9 이상 폰에서만 지원됩니다", "Requires Android 9 or higher"), false, "");
             }
             return;
         }
         if (!hasBtPermissions(ctx)) {
             if (listener != null) {
-                listener.onStateChanged("블루투스 권한 허용이 필요합니다", false, "");
+                listener.onStateChanged(I18n.t(ctx, "블루투스 권한 허용이 필요합니다", "Bluetooth permission required"), false, "");
             }
             return;
         }
@@ -75,6 +80,12 @@ public final class Api28BtHidHelper {
             impl = new Impl();
         }
         ((Impl) impl).start(ctx.getApplicationContext(), listener);
+    }
+
+    public void refreshStatusText() {
+        if (impl != null && isSupported()) {
+            ((Impl) impl).refreshStatusText();
+        }
     }
 
     public void connect(BluetoothDevice device) {
@@ -208,11 +219,15 @@ public final class Api28BtHidHelper {
         private BluetoothDevice hostDevice;
         private boolean appRegistered = false;
         private boolean started = false;
+        private boolean proxyRequested = false;
+        private boolean registerPending = false;
+        private boolean retryAttempted = false;
         private String pendingLastAddr = "";
 
         private final BluetoothProfile.ServiceListener proxyListener = new BluetoothProfile.ServiceListener() {
             @Override
             public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                proxyRequested = false;
                 if (profile != BluetoothProfile.HID_DEVICE || !started) {
                     return;
                 }
@@ -223,10 +238,12 @@ public final class Api28BtHidHelper {
             @Override
             public void onServiceDisconnected(int profile) {
                 if (profile == BluetoothProfile.HID_DEVICE) {
+                    proxyRequested = false;
+                    registerPending = false;
                     hidDevice = null;
                     hostDevice = null;
                     appRegistered = false;
-                    emitState("블루투스 HID 연결 끊김", false, "");
+                    emitState(tr("블루투스 연결 끊김", "Bluetooth disconnected"), false, "");
                 }
             }
         };
@@ -234,13 +251,16 @@ public final class Api28BtHidHelper {
         private final BluetoothHidDevice.Callback hidCallback = new BluetoothHidDevice.Callback() {
             @Override
             public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
+                registerPending = false;
                 appRegistered = registered;
+                Log.i(TAG, "onAppStatusChanged registered=" + registered + " plugged=" + pluggedDevice);
                 if (registered) {
+                    retryAttempted = false;
                     if (pluggedDevice != null) {
                         hostDevice = pluggedDevice;
-                        emitState("연결됨 - 볼륨키로 조작 가능", true, safeName(pluggedDevice));
+                        emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(pluggedDevice));
                     } else {
-                        emitState("HID 대기 중 - [기기 연결] 또는 리더기에서 연결하세요", false, "");
+                        emitState(tr("연결 대기 중 · 오른쪽 [연결]을 누르세요", "Ready · Tap Connect on the right"), false, "");
                         if (pendingLastAddr != null && pendingLastAddr.length() > 0 && adapter != null) {
                             try {
                                 BluetoothDevice prev = adapter.getRemoteDevice(pendingLastAddr);
@@ -254,7 +274,7 @@ public final class Api28BtHidHelper {
                     }
                 } else {
                     hostDevice = null;
-                    emitState("HID 서비스 등록 해제됨", false, "");
+                    emitState(tr("블루투스 대기 해제됨", "Bluetooth standby stopped"), false, "");
                 }
             }
 
@@ -265,56 +285,85 @@ public final class Api28BtHidHelper {
                     if (appCtx != null && device != null) {
                         RemotePrefs.setLastBtDeviceAddr(appCtx, device.getAddress());
                     }
-                    emitState("연결됨 - 볼륨키로 조작 가능", true, safeName(device));
+                    emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(device));
                 } else if (state == BluetoothProfile.STATE_CONNECTING) {
-                    emitState("블루투스 연결 중...", false, safeName(device));
+                    emitState(tr("블루투스 연결 중...", "Connecting..."), false, safeName(device));
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     if (hostDevice != null && device != null && hostDevice.getAddress().equals(device.getAddress())) {
                         hostDevice = null;
                     }
-                    emitState("연결 해제됨 - [기기 연결]을 눌러주세요", false, "");
+                    emitState(tr("연결 해제됨 · [연결]을 누르세요", "Disconnected · Tap Connect"), false, "");
                 }
             }
         };
+
+        void refreshStatusText() {
+            if (listener == null || appCtx == null) {
+                return;
+            }
+            if (!started) {
+                emitState(tr("블루투스 준비 중...", "Preparing Bluetooth..."), false, "");
+            } else if (hostDevice != null) {
+                emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(hostDevice));
+            } else if (appRegistered) {
+                emitState(tr("연결 대기 중 · 오른쪽 [연결]을 누르세요", "Ready · Tap Connect on the right"), false, "");
+            } else if (registerPending || proxyRequested) {
+                emitState(tr("블루투스 준비 중...", "Preparing Bluetooth..."), false, "");
+            }
+        }
 
         void start(Context ctx, Listener l) {
             this.appCtx = ctx;
             this.listener = l;
             this.adapter = BluetoothAdapter.getDefaultAdapter();
             if (adapter == null) {
-                emitState("블루투스를 지원하지 않는 기기입니다", false, "");
+                emitState(tr("블루투스를 지원하지 않는 기기입니다", "Bluetooth not supported"), false, "");
                 return;
             }
             if (!adapter.isEnabled()) {
-                emitState("폰의 블루투스를 먼저 켜주세요", false, "");
+                emitState(tr("폰의 블루투스를 먼저 켜주세요", "Turn on Bluetooth first"), false, "");
                 return;
             }
             if (started && hidDevice != null && appRegistered) {
                 if (hostDevice != null) {
-                    emitState("연결됨 - 볼륨키로 조작 가능", true, safeName(hostDevice));
+                    emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(hostDevice));
                 } else {
-                    emitState("HID 대기 중 - [기기 연결] 또는 리더기에서 연결하세요", false, "");
+                    emitState(tr("연결 대기 중 · 오른쪽 [연결]을 누르세요", "Ready · Tap Connect on the right"), false, "");
                 }
                 return;
             }
+            if (started && (registerPending || (proxyRequested && hidDevice == null))) {
+                return;
+            }
+            if (started && hidDevice != null && !appRegistered) {
+                registerHidApp();
+                return;
+            }
             started = true;
+            proxyRequested = true;
+            retryAttempted = false;
             pendingLastAddr = RemotePrefs.getLastBtDeviceAddr(ctx);
-            emitState("블루투스 HID 초기화 중...", false, "");
+            emitState(tr("블루투스 준비 중...", "Preparing Bluetooth..."), false, "");
             try {
                 boolean ok = adapter.getProfileProxy(ctx, proxyListener, BluetoothProfile.HID_DEVICE);
                 if (!ok) {
-                    emitState("HID 프로파일을 시작할 수 없습니다", false, "");
+                    started = false;
+                    proxyRequested = false;
+                    emitState(tr("블루투스 리모컨을 시작할 수 없습니다", "Cannot start Bluetooth remote"), false, "");
                 }
             } catch (Throwable t) {
+                started = false;
+                proxyRequested = false;
                 Log.e(TAG, "getProfileProxy failed", t);
-                emitState("블루투스 HID 오류: " + t.getMessage(), false, "");
+                emitState(tr("블루투스 오류: ", "Bluetooth error: ") + t.getMessage(), false, "");
             }
         }
 
         private void registerHidApp() {
-            if (hidDevice == null || appRegistered) {
+            if (hidDevice == null || appRegistered || registerPending) {
                 return;
             }
+            registerPending = true;
             try {
                 BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings(
                         "InkRemote",
@@ -324,30 +373,49 @@ public final class Api28BtHidHelper {
                         HID_DESCRIPTOR
                 );
                 boolean ok = hidDevice.registerApp(sdp, null, null, mainExecutor, hidCallback);
+                Log.i(TAG, "registerApp() returned " + ok);
                 if (!ok) {
-                    emitState("HID 등록 실패 (다른 HID 앱 종료 필요)", false, "");
+                    registerPending = false;
+                    if (!retryAttempted) {
+                        retryAttempted = true;
+                        try {
+                            hidDevice.unregisterApp();
+                        } catch (Throwable ignored) {
+                        }
+                        handler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (started && hidDevice != null && !appRegistered) {
+                                    registerHidApp();
+                                }
+                            }
+                        }, 300L);
+                    } else {
+                        emitState(tr("등록 실패 (다른 블루투스 입력 앱 종료 필요)", "Registration failed (close other BT HID apps)"), false, "");
+                    }
                 }
             } catch (Throwable t) {
+                registerPending = false;
                 Log.e(TAG, "registerApp failed", t);
-                emitState("HID 등록 오류: " + t.getMessage(), false, "");
+                emitState(tr("블루투스 등록 오류: ", "Registration error: ") + t.getMessage(), false, "");
             }
         }
 
         void connect(BluetoothDevice device) {
             if (hidDevice == null || device == null) {
-                emitState("HID 서비스 준비 중입니다", false, "");
+                emitState(tr("블루투스 준비 중입니다", "Preparing Bluetooth"), false, "");
                 return;
             }
             try {
                 boolean ok = hidDevice.connect(device);
                 if (ok) {
-                    emitState(safeName(device) + " 연결 요청 중...", false, safeName(device));
+                    emitState(safeName(device) + tr(" 연결 요청 중...", " connecting..."), false, safeName(device));
                 } else {
-                    emitState("연결 실패 - 리더기 블루투스 상태 확인", false, "");
+                    emitState(tr("연결 실패 - 리더기 블루투스 상태 확인", "Connection failed - check reader Bluetooth"), false, "");
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "connect failed", t);
-                emitState("연결 오류: " + t.getMessage(), false, "");
+                emitState(tr("연결 오류: ", "Connection error: ") + t.getMessage(), false, "");
             }
         }
 
@@ -358,7 +426,7 @@ public final class Api28BtHidHelper {
                 } catch (Throwable ignored) {
                 }
                 hostDevice = null;
-                emitState("연결 해제됨", false, "");
+                emitState(tr("연결 해제됨", "Disconnected"), false, "");
             }
         }
 
@@ -428,6 +496,9 @@ public final class Api28BtHidHelper {
 
         void release() {
             started = false;
+            proxyRequested = false;
+            registerPending = false;
+            retryAttempted = false;
             handler.removeCallbacksAndMessages(null);
             if (hidDevice != null) {
                 try {
@@ -452,6 +523,10 @@ public final class Api28BtHidHelper {
             hostDevice = null;
             hidDevice = null;
             appRegistered = false;
+        }
+
+        private String tr(String ko, String en) {
+            return appCtx != null ? I18n.t(appCtx, ko, en) : ko;
         }
 
         private void emitState(final String status, final boolean connected, final String name) {
