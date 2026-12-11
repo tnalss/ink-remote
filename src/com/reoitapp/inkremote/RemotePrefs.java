@@ -34,6 +34,8 @@ public final class RemotePrefs {
     private static final String KEY_CLIENT_BT_MODE = "client_bt_mode";
     private static final String KEY_BT_KEY_PRESET = "bt_key_preset";
     private static final String KEY_LAST_BT_ADDR = "client_last_bt_addr";
+    private static final String KEY_LAST_BT_NAME = "client_last_bt_name";
+    private static final String KEY_LAST_WIFI_MODEL = "client_last_wifi_model";
     private static final String KEY_PORT = "server_port";
 
     private RemotePrefs() {
@@ -164,6 +166,22 @@ public final class RemotePrefs {
 
     public static void setLastBtDeviceAddr(Context ctx, String addr) {
         prefs(ctx).edit().putString(KEY_LAST_BT_ADDR, addr != null ? addr : "").apply();
+    }
+
+    public static String getLastBtDeviceName(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_BT_NAME, "");
+    }
+
+    public static void setLastBtDeviceName(Context ctx, String name) {
+        prefs(ctx).edit().putString(KEY_LAST_BT_NAME, name != null ? name : "").apply();
+    }
+
+    public static String getLastClientModel(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_WIFI_MODEL, "");
+    }
+
+    public static void setLastClientModel(Context ctx, String model) {
+        prefs(ctx).edit().putString(KEY_LAST_WIFI_MODEL, model != null ? model : "").apply();
     }
 
     public static int getPort(Context ctx) {

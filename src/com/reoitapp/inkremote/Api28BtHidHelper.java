@@ -119,6 +119,22 @@ public final class Api28BtHidHelper {
         return list;
     }
 
+    public BluetoothDevice findBondedByAddress(Context ctx, String addr) {
+        if (addr == null || addr.trim().length() == 0) {
+            return null;
+        }
+        List<BluetoothDevice> bonded = getBondedDevices(ctx);
+        for (BluetoothDevice d : bonded) {
+            try {
+                if (addr.equalsIgnoreCase(d.getAddress())) {
+                    return d;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
     public boolean isConnected() {
         return impl != null && isSupported() && ((Impl) impl).isConnected();
     }
@@ -222,6 +238,8 @@ public final class Api28BtHidHelper {
         private boolean proxyRequested = false;
         private boolean registerPending = false;
         private boolean retryAttempted = false;
+        private boolean userDisconnected = false;
+        private long lastAutoConnectMs = 0L;
         private String pendingLastAddr = "";
 
         private final BluetoothProfile.ServiceListener proxyListener = new BluetoothProfile.ServiceListener() {
@@ -257,18 +275,16 @@ public final class Api28BtHidHelper {
                 if (registered) {
                     retryAttempted = false;
                     if (pluggedDevice != null) {
+                        userDisconnected = false;
                         hostDevice = pluggedDevice;
+                        if (appCtx != null) {
+                            RemotePrefs.setLastBtDeviceAddr(appCtx, pluggedDevice.getAddress());
+                            RemotePrefs.setLastBtDeviceName(appCtx, safeName(pluggedDevice));
+                        }
                         emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(pluggedDevice));
                     } else {
                         emitState(tr("연결 대기 중 · 오른쪽 [연결]을 누르세요", "Ready · Tap Connect on the right"), false, "");
-                        if (pendingLastAddr != null && pendingLastAddr.length() > 0 && adapter != null) {
-                            try {
-                                BluetoothDevice prev = adapter.getRemoteDevice(pendingLastAddr);
-                                if (prev != null && prev.getBondState() == BluetoothDevice.BOND_BONDED) {
-                                    connect(prev);
-                                }
-                            } catch (Throwable ignored) {
-                            }
+                        if (!tryAutoReconnectLast()) {
                             pendingLastAddr = "";
                         }
                     }
@@ -281,9 +297,11 @@ public final class Api28BtHidHelper {
             @Override
             public void onConnectionStateChanged(BluetoothDevice device, int state) {
                 if (state == BluetoothProfile.STATE_CONNECTED) {
+                    userDisconnected = false;
                     hostDevice = device;
                     if (appCtx != null && device != null) {
                         RemotePrefs.setLastBtDeviceAddr(appCtx, device.getAddress());
+                        RemotePrefs.setLastBtDeviceName(appCtx, safeName(device));
                     }
                     emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(device));
                 } else if (state == BluetoothProfile.STATE_CONNECTING) {
@@ -296,6 +314,41 @@ public final class Api28BtHidHelper {
                 }
             }
         };
+
+        private boolean tryAutoReconnectLast() {
+            if (!started || !appRegistered || hidDevice == null || hostDevice != null || userDisconnected) {
+                return false;
+            }
+            if (appCtx == null || adapter == null || !adapter.isEnabled()) {
+                return false;
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastAutoConnectMs < 6000L) {
+                return false;
+            }
+            String addr = (pendingLastAddr != null && pendingLastAddr.length() > 0)
+                    ? pendingLastAddr
+                    : RemotePrefs.getLastBtDeviceAddr(appCtx);
+            pendingLastAddr = "";
+            if (addr == null || addr.trim().length() == 0) {
+                return false;
+            }
+            try {
+                BluetoothDevice prev = adapter.getRemoteDevice(addr);
+                if (prev != null && prev.getBondState() == BluetoothDevice.BOND_BONDED) {
+                    lastAutoConnectMs = now;
+                    boolean ok = hidDevice.connect(prev);
+                    Log.i(TAG, "Auto-reconnect to " + safeName(prev) + " -> " + ok);
+                    if (ok) {
+                        emitState(tr("자동 연결 중...", "Auto-connecting..."), false, safeName(prev));
+                    }
+                    return ok;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "tryAutoReconnectLast failed", t);
+            }
+            return false;
+        }
 
         void refreshStatusText() {
             if (listener == null || appCtx == null) {
@@ -329,6 +382,7 @@ public final class Api28BtHidHelper {
                     emitState(tr("연결됨 · 볼륨키로 조작", "Connected · Use volume keys"), true, safeName(hostDevice));
                 } else {
                     emitState(tr("연결 대기 중 · 오른쪽 [연결]을 누르세요", "Ready · Tap Connect on the right"), false, "");
+                    tryAutoReconnectLast();
                 }
                 return;
             }
@@ -406,12 +460,18 @@ public final class Api28BtHidHelper {
                 emitState(tr("블루투스 준비 중입니다", "Preparing Bluetooth"), false, "");
                 return;
             }
+            userDisconnected = false;
+            lastAutoConnectMs = System.currentTimeMillis();
+            if (appCtx != null) {
+                RemotePrefs.setLastBtDeviceAddr(appCtx, device.getAddress());
+                RemotePrefs.setLastBtDeviceName(appCtx, safeName(device));
+            }
             try {
                 boolean ok = hidDevice.connect(device);
                 if (ok) {
                     emitState(safeName(device) + tr(" 연결 요청 중...", " connecting..."), false, safeName(device));
                 } else {
-                    emitState(tr("연결 실패 - 리더기 블루투스 상태 확인", "Connection failed - check reader Bluetooth"), false, "");
+                    emitState(tr("연결 실패 · 기기명을 눌러 변경", "Failed · Tap device name to switch"), false, "");
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "connect failed", t);
@@ -420,6 +480,7 @@ public final class Api28BtHidHelper {
         }
 
         void disconnect() {
+            userDisconnected = true;
             if (hidDevice != null && hostDevice != null) {
                 try {
                     hidDevice.disconnect(hostDevice);

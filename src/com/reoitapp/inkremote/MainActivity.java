@@ -48,6 +48,8 @@ import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -572,6 +574,16 @@ public class MainActivity extends Activity {
         cliStatusView.setSingleLine(true);
         cliStatusView.setEllipsize(TextUtils.TruncateAt.END);
         infoCol.addView(cliStatusView);
+        infoCol.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (isClientBt) {
+                    showBtDevicePicker();
+                } else {
+                    startUdpDiscovery(false);
+                }
+            }
+        });
         topCard.addView(infoCol);
 
         cliScanBtn = makeFlatButton("찾기", dp(72), dp(36), 13);
@@ -805,10 +817,38 @@ public class MainActivity extends Activity {
             } else {
                 cliScanBtn.setText(btConnected ? tr("해제", "Unlink") : tr("연결", "Connect"));
                 styleDarkActionButton(cliScanBtn, !btConnected);
-                cliTargetView.setText(btConnected && !TextUtils.isEmpty(btDeviceName)
-                        ? btDeviceName
-                        : tr("블루투스 리모컨", "Bluetooth Remote"));
-                cliStatusView.setText(btStatusText);
+                if (btConnected && !TextUtils.isEmpty(btDeviceName)) {
+                    cliTargetView.setText(btDeviceName);
+                    cliStatusView.setText(btStatusText);
+                } else {
+                    String lastName = !TextUtils.isEmpty(btDeviceName)
+                            ? btDeviceName
+                            : RemotePrefs.getLastBtDeviceName(this);
+                    if (TextUtils.isEmpty(lastName)) {
+                        String lastAddr = RemotePrefs.getLastBtDeviceAddr(this);
+                        BluetoothDevice prev = btHidHelper.findBondedByAddress(this, lastAddr);
+                        if (prev != null) {
+                            try {
+                                lastName = prev.getName();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                    if (!TextUtils.isEmpty(lastName)) {
+                        cliTargetView.setText(lastName + " ▾");
+                        boolean isGenericIdle = TextUtils.isEmpty(btStatusText)
+                                || btStatusText.contains("대기")
+                                || btStatusText.contains("해제됨")
+                                || btStatusText.startsWith("Ready")
+                                || btStatusText.startsWith("Disconnected");
+                        cliStatusView.setText(isGenericIdle
+                                ? tr("탭하여 기기 변경 · [연결]로 재연결", "Tap name to switch · Connect to link")
+                                : btStatusText);
+                    } else {
+                        cliTargetView.setText(tr("블루투스 리모컨", "Bluetooth Remote"));
+                        cliStatusView.setText(btStatusText);
+                    }
+                }
             }
         } else {
             cliScanBtn.setText(tr("찾기", "Find"));
@@ -851,7 +891,26 @@ public class MainActivity extends Activity {
             btHidHelper.disconnect();
             return;
         }
-        final List<BluetoothDevice> bonded = btHidHelper.getBondedDevices(this);
+        String lastAddr = RemotePrefs.getLastBtDeviceAddr(this);
+        BluetoothDevice lastDev = btHidHelper.findBondedByAddress(this, lastAddr);
+        if (lastDev != null) {
+            btHidHelper.connect(lastDev);
+            return;
+        }
+        showBtDevicePicker();
+    }
+
+    private void showBtDevicePicker() {
+        if (!Api28BtHidHelper.isSupported()) {
+            showToast(tr("Android 9 이상 폰에서만 지원됩니다.", "Requires Android 9 or higher."));
+            return;
+        }
+        if (!Api28BtHidHelper.hasBtPermissions(this)) {
+            requestPermissionsCompat(Api28BtHidHelper.getRequiredPermissions(), REQ_BT_PERMS);
+            return;
+        }
+        ensureBtHidStarted();
+        final List<BluetoothDevice> bonded = new ArrayList<BluetoothDevice>(btHidHelper.getBondedDevices(this));
         if (bonded.isEmpty()) {
             new AlertDialog.Builder(this)
                     .setTitle(tr("페어링된 기기 없음", "No Paired Devices"))
@@ -872,15 +931,28 @@ public class MainActivity extends Activity {
                     .show();
             return;
         }
+        final String lastAddr = RemotePrefs.getLastBtDeviceAddr(this);
+        Collections.sort(bonded, new Comparator<BluetoothDevice>() {
+            @Override
+            public int compare(BluetoothDevice a, BluetoothDevice b) {
+                int ra = btDeviceRank(a, lastAddr);
+                int rb = btDeviceRank(b, lastAddr);
+                if (ra != rb) {
+                    return ra - rb;
+                }
+                return safeBtName(a).compareToIgnoreCase(safeBtName(b));
+            }
+        });
         String[] labels = new String[bonded.size()];
         for (int i = 0; i < bonded.size(); i++) {
             BluetoothDevice d = bonded.get(i);
-            String n = null;
-            try {
-                n = d.getName();
-            } catch (Throwable ignored) {
+            String n = safeBtName(d);
+            boolean isLast = !TextUtils.isEmpty(lastAddr) && lastAddr.equalsIgnoreCase(d.getAddress());
+            if (isLast) {
+                labels[i] = "★ " + n + tr(" (최근 연결)", " (Last used)");
+            } else {
+                labels[i] = n + " (" + d.getAddress() + ")";
             }
-            labels[i] = (!TextUtils.isEmpty(n) ? n : tr("이름 없음", "Unknown")) + " (" + d.getAddress() + ")";
         }
         new AlertDialog.Builder(this)
                 .setTitle(tr("연결할 기기 선택", "Select Device"))
@@ -898,6 +970,40 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton(tr("취소", "Cancel"), null)
                 .show();
+    }
+
+    private String safeBtName(BluetoothDevice d) {
+        if (d == null) return tr("이름 없음", "Unknown");
+        try {
+            String n = d.getName();
+            if (!TextUtils.isEmpty(n) && n.trim().length() > 0) {
+                return n.trim();
+            }
+            return d.getAddress();
+        } catch (Throwable ignored) {
+            return tr("이름 없음", "Unknown");
+        }
+    }
+
+    private int btDeviceRank(BluetoothDevice d, String lastAddr) {
+        if (d == null) return 3;
+        try {
+            if (!TextUtils.isEmpty(lastAddr) && lastAddr.equalsIgnoreCase(d.getAddress())) {
+                return 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        String n = safeBtName(d).toUpperCase(Locale.US);
+        String[] readerHints = {
+                "RIDI", "BOOX", "ONYX", "CREMA", "KOBO", "KINDLE", "MEEBOOK",
+                "BIGME", "IPAD", "TAB", "PAPER", "EINK", "READER", "POCKETBOOK", "SUPERNOTE", "SAM"
+        };
+        for (String h : readerHints) {
+            if (n.contains(h)) {
+                return 1;
+            }
+        }
+        return 2;
     }
 
     private void openPhoneBtSettings() {
@@ -989,6 +1095,7 @@ public class MainActivity extends Activity {
             items.add(tr("볼륨키 방향: ", "Volume Keys: ") + (vSwap ? tr("반전 (상=다음)", "Swapped (Up=Next)") : tr("기본 (하=다음)", "Normal (Down=Next)")));
             items.add(tr("화면 켜짐 유지: ", "Keep Screen On: ") + (keep ? tr("켜짐", "ON") : tr("꺼짐", "OFF")));
             if (isClientBt) {
+                items.add(tr("기기 변경", "Change Device"));
                 items.add(tr("전송 키: ", "Key Preset: ") + Api28BtHidHelper.getPresetLabel(this, preset));
                 items.add(tr("다른 기기에서 검색 허용", "Make Discoverable"));
                 items.add(tr("폰 블루투스 설정 열기", "Open Bluetooth Settings"));
@@ -1018,11 +1125,13 @@ public class MainActivity extends Activity {
                                 showSettingsDialog();
                             } else if (isClientBt) {
                                 if (which == 2) {
+                                    showBtDevicePicker();
+                                } else if (which == 3) {
                                     RemotePrefs.cycleBtKeyPreset(MainActivity.this);
                                     showSettingsDialog();
-                                } else if (which == 3) {
-                                    onBtDiscoverableClick();
                                 } else if (which == 4) {
+                                    onBtDiscoverableClick();
+                                } else if (which == 5) {
                                     openPhoneBtSettings();
                                 }
                             } else if (which == 2) {
@@ -1162,7 +1271,10 @@ public class MainActivity extends Activity {
     private void restoreLastClientUrl() {
         String saved = RemotePrefs.getLastClientUrl(this);
         if (!TextUtils.isEmpty(saved)) {
-            parseAndSetTarget(saved, tr("저장된 주소", "Saved Reader"), false);
+            String savedModel = RemotePrefs.getLastClientModel(this);
+            parseAndSetTarget(saved,
+                    !TextUtils.isEmpty(savedModel) ? savedModel : tr("저장된 주소", "Saved Reader"),
+                    false);
         }
     }
 
@@ -1429,6 +1541,7 @@ public class MainActivity extends Activity {
         String model = obj.optString("model", "");
         if (!TextUtils.isEmpty(model)) {
             clientModelName = model;
+            RemotePrefs.setLastClientModel(this, model);
             cliTargetView.setText(model);
         }
         boolean showLight = obj.optBoolean("showLight", false);
