@@ -2,6 +2,8 @@ package com.reoitapp.inkremote;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -69,9 +71,12 @@ public class MainActivity extends Activity {
     private static final int D_SUB = Color.parseColor("#9A9A9A");
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final int REQ_BT_PERMS = 4001;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Api28BtHidHelper btHidHelper = new Api28BtHidHelper();
     private boolean isServerTab = true;
+    private boolean isClientBt = false;
     private boolean receiverRegistered = false;
 
     // Top tab bar
@@ -106,6 +111,8 @@ public class MainActivity extends Activity {
     private Bitmap currentQrBitmap = null;
 
     // Client views & state
+    private Button subWifiBtn;
+    private Button subBtBtn;
     private TextView cliTargetView;
     private TextView cliStatusView;
     private Button cliScanBtn;
@@ -115,6 +122,7 @@ public class MainActivity extends Activity {
     private LinearLayout cliLightBar;
     private TextView cliBrightLabel;
     private TextView cliColorLabel;
+    private Button cliBtKeyBtn;
     private Button cliVolSwapBtn;
     private Button cliKeepScreenBtn;
 
@@ -122,6 +130,9 @@ public class MainActivity extends Activity {
     private String clientToken = "";
     private String clientModelName = "";
     private boolean clientSearching = false;
+    private String btStatusText = "블루투스 HID 대기 중";
+    private boolean btConnected = false;
+    private String btDeviceName = "";
     private float touchStartX = 0f;
     private float touchStartY = 0f;
 
@@ -152,6 +163,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         isServerTab = RemotePrefs.isServerMode(this);
+        isClientBt = RemotePrefs.isClientBtMode(this);
         buildUi();
         registerReceiverSafe();
         restoreLastClientUrl();
@@ -165,7 +177,12 @@ public class MainActivity extends Activity {
             refreshServerUi();
         } else {
             applyClientScreenFlag();
-            if (hasClientTarget()) {
+            refreshClientSubModeUi();
+            if (isClientBt) {
+                if (Api28BtHidHelper.isSupported() && Api28BtHidHelper.hasBtPermissions(this)) {
+                    ensureBtHidStarted();
+                }
+            } else if (hasClientTarget()) {
                 syncClientStateAsync();
             } else if (!clientSearching) {
                 startUdpDiscovery(true);
@@ -175,20 +192,36 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (!isServerTab && hasClientTarget()) {
-            int code = event.getKeyCode();
-            if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                    boolean next = (code == KeyEvent.KEYCODE_VOLUME_DOWN);
-                    if (RemotePrefs.isClientVolSwap(this)) {
-                        next = !next;
+        if (!isServerTab) {
+            boolean ready = isClientBt ? btHidHelper.isConnected() : hasClientTarget();
+            if (ready) {
+                int code = event.getKeyCode();
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        boolean next = (code == KeyEvent.KEYCODE_VOLUME_DOWN);
+                        if (RemotePrefs.isClientVolSwap(this)) {
+                            next = !next;
+                        }
+                        performClientPageTurn(next);
                     }
-                    sendClientAction(next ? "/next" : "/prev", next ? "다음 페이지 >" : "< 이전 페이지", true);
+                    return true;
                 }
-                return true;
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_BT_PERMS) {
+            if (Api28BtHidHelper.hasBtPermissions(this)) {
+                ensureBtHidStarted();
+            } else {
+                showToast("블루투스 권한이 거부되었습니다.");
+            }
+            refreshClientSubModeUi();
+        }
     }
 
     @Override
@@ -202,6 +235,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        btHidHelper.release();
         if (receiverRegistered) {
             try {
                 unregisterReceiver(stateReceiver);
@@ -506,6 +540,34 @@ public class MainActivity extends Activity {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
+        // 서브 모드 전환 바 (Wi-Fi vs 블루투스 HID)
+        LinearLayout subBar = new LinearLayout(this);
+        subBar.setOrientation(LinearLayout.HORIZONTAL);
+        subBar.setPadding(0, 0, 0, dp(8));
+
+        subWifiBtn = makeFlatButton("Wi-Fi 리모컨", 0, dp(34), 12);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        swLp.rightMargin = dp(6);
+        subWifiBtn.setLayoutParams(swLp);
+        subWifiBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchClientSubMode(false);
+            }
+        });
+        subBar.addView(subWifiBtn);
+
+        subBtBtn = makeFlatButton("블루투스 HID (앱설치X)", 0, dp(34), 12);
+        subBtBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(34), 1f));
+        subBtBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchClientSubMode(true);
+            }
+        });
+        subBar.addView(subBtBtn);
+        wrap.addView(subBar);
+
         // 상단 연결 정보 바
         LinearLayout topCard = new LinearLayout(this);
         topCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -544,20 +606,28 @@ public class MainActivity extends Activity {
         cliScanBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startUdpDiscovery(false);
+                if (isClientBt) {
+                    onBtConnectClick();
+                } else {
+                    startUdpDiscovery(false);
+                }
             }
         });
         topCard.addView(cliScanBtn);
 
-        cliManualBtn = makeFlatButton("주소입력", dp(72), dp(36), 12);
+        cliManualBtn = makeFlatButton("주소입력", dp(74), dp(36), 12);
         styleDarkButton(cliManualBtn, false);
-        LinearLayout.LayoutParams mnLp = new LinearLayout.LayoutParams(dp(72), dp(36));
+        LinearLayout.LayoutParams mnLp = new LinearLayout.LayoutParams(dp(74), dp(36));
         mnLp.leftMargin = dp(6);
         cliManualBtn.setLayoutParams(mnLp);
         cliManualBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showManualUrlDialog();
+                if (isClientBt) {
+                    onBtDiscoverableClick();
+                } else {
+                    showManualUrlDialog();
+                }
             }
         });
         topCard.addView(cliManualBtn);
@@ -578,7 +648,7 @@ public class MainActivity extends Activity {
         cliPrevBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendClientAction("/prev", "< 이전 페이지", true);
+                performClientPageTurn(false);
             }
         });
         attachSwipe(cliPrevBtn);
@@ -593,7 +663,7 @@ public class MainActivity extends Activity {
         cliNextBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendClientAction("/next", "다음 페이지 >", true);
+                performClientPageTurn(true);
             }
         });
         attachSwipe(cliNextBtn);
@@ -670,6 +740,23 @@ public class MainActivity extends Activity {
         cliLightBar.setVisibility(View.GONE);
         wrap.addView(cliLightBar);
 
+        // 블루투스 HID 전송 키 프리셋 버튼 (BT 모드에서만 노출)
+        cliBtKeyBtn = makeFlatButton("전송 키: PageUp/Dn", LinearLayout.LayoutParams.MATCH_PARENT, dp(36), 12);
+        styleDarkButton(cliBtKeyBtn, true);
+        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(36));
+        bkLp.bottomMargin = dp(6);
+        cliBtKeyBtn.setLayoutParams(bkLp);
+        cliBtKeyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                RemotePrefs.cycleBtKeyPreset(MainActivity.this);
+                refreshClientOptionButtons();
+            }
+        });
+        cliBtKeyBtn.setVisibility(View.GONE);
+        wrap.addView(cliBtKeyBtn);
+
         // 하단 폰 리모컨 옵션 바
         LinearLayout cFoot = new LinearLayout(this);
         cFoot.setOrientation(LinearLayout.HORIZONTAL);
@@ -729,11 +816,178 @@ public class MainActivity extends Activity {
             styleDarkButton(tabServerBtn, false);
             styleDarkButton(tabClientBtn, true);
             refreshClientOptionButtons();
-            if (!hasClientTarget() && !clientSearching) {
-                startUdpDiscovery(true);
-            } else if (hasClientTarget()) {
-                syncClientStateAsync();
+            refreshClientSubModeUi();
+            if (isClientBt) {
+                if (Api28BtHidHelper.isSupported() && Api28BtHidHelper.hasBtPermissions(this)) {
+                    ensureBtHidStarted();
+                }
+            } else {
+                if (!hasClientTarget() && !clientSearching) {
+                    startUdpDiscovery(true);
+                } else if (hasClientTarget()) {
+                    syncClientStateAsync();
+                }
             }
+        }
+    }
+
+    private void switchClientSubMode(boolean btMode) {
+        isClientBt = btMode;
+        RemotePrefs.setClientBtMode(this, btMode);
+        refreshClientOptionButtons();
+        refreshClientSubModeUi();
+        if (btMode) {
+            if (Api28BtHidHelper.isSupported() && Api28BtHidHelper.hasBtPermissions(this)) {
+                ensureBtHidStarted();
+            }
+        } else {
+            if (hasClientTarget()) {
+                syncClientStateAsync();
+            } else if (!clientSearching) {
+                startUdpDiscovery(true);
+            }
+        }
+    }
+
+    private void refreshClientSubModeUi() {
+        styleDarkButton(subWifiBtn, !isClientBt);
+        styleDarkButton(subBtBtn, isClientBt);
+        cliBtKeyBtn.setVisibility(isClientBt ? View.VISIBLE : View.GONE);
+
+        if (isClientBt) {
+            cliLightBar.setVisibility(View.GONE);
+            if (!Api28BtHidHelper.isSupported()) {
+                cliScanBtn.setText("미지원");
+                cliManualBtn.setText("검색 허용");
+                cliTargetView.setText("블루투스 HID (Android 9+ 전용)");
+                cliStatusView.setText("이 폰은 Android 8 이하입니다. Wi-Fi 모드를 이용해 주세요.");
+            } else if (!Api28BtHidHelper.hasBtPermissions(this)) {
+                cliScanBtn.setText("권한 허용");
+                cliManualBtn.setText("검색 허용");
+                cliTargetView.setText("블루투스 권한 필요");
+                cliStatusView.setText("[권한 허용]을 눌러 근처 기기/블루투스 권한을 켜주세요.");
+            } else {
+                cliScanBtn.setText(btConnected ? "연결해제" : "기기 연결");
+                cliManualBtn.setText("검색 허용");
+                cliTargetView.setText(btConnected && !TextUtils.isEmpty(btDeviceName)
+                        ? ("BT 연결됨: " + btDeviceName)
+                        : "블루투스 HID (폰 -> 리더기)");
+                cliStatusView.setText(btStatusText);
+            }
+        } else {
+            cliScanBtn.setText("기기 찾기");
+            cliManualBtn.setText("주소입력");
+            if (hasClientTarget()) {
+                String host = clientBaseOrigin.replace("http://", "");
+                cliTargetView.setText((!TextUtils.isEmpty(clientModelName) ? clientModelName : host) + " (" + host + ")");
+            } else {
+                cliTargetView.setText("연결된 리더기 없음");
+                cliStatusView.setText("같은 Wi-Fi에서 [기기 찾기]를 눌러주세요");
+            }
+        }
+    }
+
+    private void ensureBtHidStarted() {
+        btHidHelper.start(this, new Api28BtHidHelper.Listener() {
+            @Override
+            public void onStateChanged(String statusText, boolean connected, String deviceName) {
+                btStatusText = statusText;
+                btConnected = connected;
+                btDeviceName = deviceName;
+                if (!isFinishing() && !isServerTab && isClientBt) {
+                    refreshClientSubModeUi();
+                }
+            }
+        });
+    }
+
+    private void onBtConnectClick() {
+        if (!Api28BtHidHelper.isSupported()) {
+            showToast("블루투스 HID 모드는 Android 9 이상 폰에서만 동작합니다.");
+            return;
+        }
+        if (!Api28BtHidHelper.hasBtPermissions(this)) {
+            requestPermissionsCompat(Api28BtHidHelper.getRequiredPermissions(), REQ_BT_PERMS);
+            return;
+        }
+        ensureBtHidStarted();
+        if (btHidHelper.isConnected()) {
+            btHidHelper.disconnect();
+            return;
+        }
+        final List<BluetoothDevice> bonded = btHidHelper.getBondedDevices(this);
+        if (bonded.isEmpty()) {
+            showToast("등록된 리더기가 없습니다. 먼저 리더기에서 이 폰과 페어링해 주세요.");
+            return;
+        }
+        String[] labels = new String[bonded.size()];
+        for (int i = 0; i < bonded.size(); i++) {
+            BluetoothDevice d = bonded.get(i);
+            String n = null;
+            try {
+                n = d.getName();
+            } catch (Throwable ignored) {
+            }
+            labels[i] = (!TextUtils.isEmpty(n) ? n : "이름 없음") + " (" + d.getAddress() + ")";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("연결할 블루투스 기기 선택")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        btHidHelper.connect(bonded.get(which));
+                    }
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    private void onBtDiscoverableClick() {
+        if (!Api28BtHidHelper.isSupported()) {
+            showToast("Android 9 이상 폰에서만 지원됩니다.");
+            return;
+        }
+        if (!Api28BtHidHelper.hasBtPermissions(this)) {
+            requestPermissionsCompat(Api28BtHidHelper.getRequiredPermissions(), REQ_BT_PERMS);
+            return;
+        }
+        ensureBtHidStarted();
+        try {
+            Intent i = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+            i.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+            startActivity(i);
+            showToast("120초 동안 리더기(InkBT/설정)에서 이 폰이 검색됩니다.");
+        } catch (Exception e) {
+            showToast("검색 허용 화면을 열 수 없습니다.");
+        }
+    }
+
+    private void requestPermissionsCompat(String[] perms, int code) {
+        if (Build.VERSION.SDK_INT >= 23) {
+            Api23PermInner.req(this, perms, code);
+        }
+    }
+
+    private static final class Api23PermInner {
+        static void req(Activity act, String[] perms, int code) {
+            act.requestPermissions(perms, code);
+        }
+    }
+
+    private void performClientPageTurn(boolean next) {
+        if (isClientBt) {
+            if (!btHidHelper.isConnected()) {
+                showToast("먼저 [기기 연결]로 리더기를 연결하세요.");
+                return;
+            }
+            Api26Helper.vibrateShort(this, 12L);
+            int preset = RemotePrefs.getBtKeyPreset(this);
+            boolean ok = btHidHelper.sendPageTurn(next, preset);
+            cliStatusView.setText(ok
+                    ? (next ? "BT 전송: 다음 페이지 >" : "BT 전송: < 이전 페이지")
+                    : "BT 키 전송 실패");
+        } else {
+            sendClientAction(next ? "/next" : "/prev", next ? "다음 페이지 >" : "< 이전 페이지", true);
         }
     }
 
@@ -882,6 +1136,9 @@ public class MainActivity extends Activity {
     // ==================== Client (Phone Remote) Logic ====================
 
     private void refreshClientOptionButtons() {
+        int preset = RemotePrefs.getBtKeyPreset(this);
+        cliBtKeyBtn.setText("전송 키: " + Api28BtHidHelper.getPresetLabel(preset) + " (터치해 변경)");
+
         boolean vSwap = RemotePrefs.isClientVolSwap(this);
         cliVolSwapBtn.setText(vSwap ? "볼륨키: 반전(상=다음)" : "볼륨키: 기본(하=다음)");
         styleDarkButton(cliVolSwapBtn, vSwap);
@@ -1223,7 +1480,7 @@ public class MainActivity extends Activity {
                     float dy = event.getY() - touchStartY;
                     if (Math.abs(dx) > dp(48) && Math.abs(dx) > Math.abs(dy) * 1.3f) {
                         boolean next = (dx < 0);
-                        sendClientAction(next ? "/next" : "/prev", next ? "다음 페이지 >" : "< 이전 페이지", true);
+                        performClientPageTurn(next);
                         return true;
                     }
                 }

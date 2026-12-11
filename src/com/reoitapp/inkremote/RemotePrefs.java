@@ -26,6 +26,9 @@ public final class RemotePrefs {
     private static final String KEY_VOL_SWAP = "client_vol_swap";
     private static final String KEY_KEEP_SCREEN_CLIENT = "client_keep_screen";
     private static final String KEY_LAST_URL = "client_last_url";
+    private static final String KEY_CLIENT_BT_MODE = "client_bt_mode";
+    private static final String KEY_BT_KEY_PRESET = "bt_key_preset";
+    private static final String KEY_LAST_BT_ADDR = "client_last_bt_addr";
     private static final String KEY_PORT = "server_port";
 
     private RemotePrefs() {
@@ -129,6 +132,33 @@ public final class RemotePrefs {
 
     public static void setLastClientUrl(Context ctx, String url) {
         prefs(ctx).edit().putString(KEY_LAST_URL, url != null ? url : "").apply();
+    }
+
+    public static boolean isClientBtMode(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_CLIENT_BT_MODE, false);
+    }
+
+    public static void setClientBtMode(Context ctx, boolean btMode) {
+        prefs(ctx).edit().putBoolean(KEY_CLIENT_BT_MODE, btMode).apply();
+    }
+
+    public static int getBtKeyPreset(Context ctx) {
+        return prefs(ctx).getInt(KEY_BT_KEY_PRESET, 0);
+    }
+
+    public static int cycleBtKeyPreset(Context ctx) {
+        int cur = getBtKeyPreset(ctx);
+        int next = (cur + 1) % 4;
+        prefs(ctx).edit().putInt(KEY_BT_KEY_PRESET, next).apply();
+        return next;
+    }
+
+    public static String getLastBtDeviceAddr(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_BT_ADDR, "");
+    }
+
+    public static void setLastBtDeviceAddr(Context ctx, String addr) {
+        prefs(ctx).edit().putString(KEY_LAST_BT_ADDR, addr != null ? addr : "").apply();
     }
 
     public static int getPort(Context ctx) {

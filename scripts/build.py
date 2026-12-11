@@ -143,8 +143,11 @@ def main() -> None:
     )
 
     print("[4/6] d8 ...")
-    cls_files = sorted(str(p) for p in cls_dir.rglob("*.class"))
-    subprocess.run([d8_bin, "--min-api", "19", "--output", str(dex_dir)] + cls_files, check=True)
+    cls_jar = build_dir / "classes.jar"
+    with zipfile.ZipFile(cls_jar, "w") as zcls:
+        for p in sorted(cls_dir.rglob("*.class")):
+            zcls.write(p, p.relative_to(cls_dir).as_posix())
+    subprocess.run([d8_bin, "--min-api", "19", "--output", str(dex_dir), str(cls_jar)], check=True)
 
     print("[5/6] Repackaging classes.dex ...")
     with zipfile.ZipFile(linked_apk, "r") as zin, zipfile.ZipFile(with_dex_apk, "w") as zout:
