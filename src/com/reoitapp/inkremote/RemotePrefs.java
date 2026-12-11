@@ -1,0 +1,137 @@
+package com.reoitapp.inkremote;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
+
+import java.util.Locale;
+
+public final class RemotePrefs {
+
+    public static final String MODE_AUTO = "auto";
+    public static final String MODE_SERVER = "server";
+    public static final String MODE_CLIENT = "client";
+
+    public static final String ENGINE_AUTO = "auto";
+    public static final String ENGINE_ACCESSIBILITY = "accessibility";
+    public static final String ENGINE_ROOT = "root";
+
+    private static final String PREFS_NAME = "inkremote_prefs";
+    private static final String KEY_MODE = "app_mode";
+    private static final String KEY_ENGINE = "page_engine";
+    private static final String KEY_SHOW_LIGHT = "show_light_controls";
+    private static final String KEY_SWAP_KEYS = "swap_keys";
+    private static final String KEY_AUTO_WIFI = "auto_wifi";
+    private static final String KEY_IDLE_MIN = "idle_timeout_min";
+    private static final String KEY_VOL_SWAP = "client_vol_swap";
+    private static final String KEY_KEEP_SCREEN_CLIENT = "client_keep_screen";
+    private static final String KEY_LAST_URL = "client_last_url";
+    private static final String KEY_PORT = "server_port";
+
+    private RemotePrefs() {
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static boolean detectDefaultIsServer() {
+        if (Build.VERSION.SDK_INT <= 20) {
+            return true;
+        }
+        String sig = (Build.MODEL + " " + Build.MANUFACTURER + " " + Build.DEVICE + " " + Build.PRODUCT)
+                .toUpperCase(Locale.US);
+        String[] ereaderHints = {
+                "RIDI", "PAPER_PRO", "E70Q10", "BOOX", "ONYX", "CREMA", "MEEBOOK",
+                "BIGME", "KOBO", "NOOK", "LIKEBOOK", "BOYUE", "POCKETBOOK", "SAM", "EINK"
+        };
+        for (String h : ereaderHints) {
+            if (sig.contains(h)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isServerMode(Context ctx) {
+        String m = prefs(ctx).getString(KEY_MODE, MODE_AUTO);
+        if (MODE_SERVER.equals(m)) return true;
+        if (MODE_CLIENT.equals(m)) return false;
+        return detectDefaultIsServer();
+    }
+
+    public static void setServerMode(Context ctx, boolean server) {
+        prefs(ctx).edit().putString(KEY_MODE, server ? MODE_SERVER : MODE_CLIENT).apply();
+    }
+
+    public static String getEngine(Context ctx) {
+        return prefs(ctx).getString(KEY_ENGINE, ENGINE_AUTO);
+    }
+
+    public static void setEngine(Context ctx, String engine) {
+        prefs(ctx).edit().putString(KEY_ENGINE, engine).apply();
+    }
+
+    public static boolean isShowLightControls(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SHOW_LIGHT, true);
+    }
+
+    public static void setShowLightControls(Context ctx, boolean show) {
+        prefs(ctx).edit().putBoolean(KEY_SHOW_LIGHT, show).apply();
+    }
+
+    public static boolean isSwapKeys(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SWAP_KEYS, false);
+    }
+
+    public static void setSwapKeys(Context ctx, boolean swap) {
+        prefs(ctx).edit().putBoolean(KEY_SWAP_KEYS, swap).apply();
+    }
+
+    public static boolean isAutoWifi(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_AUTO_WIFI, true);
+    }
+
+    public static void setAutoWifi(Context ctx, boolean autoWifi) {
+        prefs(ctx).edit().putBoolean(KEY_AUTO_WIFI, autoWifi).apply();
+    }
+
+    public static int getIdleTimeoutMin(Context ctx) {
+        return prefs(ctx).getInt(KEY_IDLE_MIN, 30);
+    }
+
+    public static int cycleIdleTimeoutMin(Context ctx) {
+        int cur = getIdleTimeoutMin(ctx);
+        int next = (cur == 15) ? 30 : (cur == 30) ? 60 : (cur == 60) ? 0 : 15;
+        prefs(ctx).edit().putInt(KEY_IDLE_MIN, next).apply();
+        return next;
+    }
+
+    public static boolean isClientVolSwap(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_VOL_SWAP, false);
+    }
+
+    public static void setClientVolSwap(Context ctx, boolean swap) {
+        prefs(ctx).edit().putBoolean(KEY_VOL_SWAP, swap).apply();
+    }
+
+    public static boolean isClientKeepScreen(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_KEEP_SCREEN_CLIENT, true);
+    }
+
+    public static void setClientKeepScreen(Context ctx, boolean keep) {
+        prefs(ctx).edit().putBoolean(KEY_KEEP_SCREEN_CLIENT, keep).apply();
+    }
+
+    public static String getLastClientUrl(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_URL, "");
+    }
+
+    public static void setLastClientUrl(Context ctx, String url) {
+        prefs(ctx).edit().putString(KEY_LAST_URL, url != null ? url : "").apply();
+    }
+
+    public static int getPort(Context ctx) {
+        return prefs(ctx).getInt(KEY_PORT, 8765);
+    }
+}

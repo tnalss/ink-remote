@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_desc">원격 제어 요청이 들어올 때 화면 좌우 탭 제스처로 페이지를 넘기기 위해 접근성 권한을 사용합니다. 화면 내용이나 입력을 수집하지 않습니다.</string>
+</resources>
