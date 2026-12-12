@@ -13,6 +13,19 @@
 
 ---
 
+## Google Play 비공개 테스트 참여 (스마트폰 리모컨)
+
+Google Play 스토어 정식 출시 전 비공개 테스트를 진행 중입니다. *(12명 · 14일 테스트)*
+
+1. **테스터 구글 그룹스 가입**: https://groups.google.com/g/inkremote
+2. **Play 스토어 테스트 참여 및 설치**: https://play.google.com/apps/testing/com.reoitapp.inkremote
+
+> - 1번 그룹에 가입한 **동일한 구글 계정**으로 2번 링크를 열어야 설치 버튼이 표시됩니다.
+> - 스토어 초기 심사가 진행 중일 때는 1번 그룹 가입만 미리 해두시면 심사 승인 즉시 2번 링크에서 바로 받으실 수 있습니다.
+> - **에디션 구분**: Play 스토어판은 **스마트폰 리모컨 전용**(블루투스 HID + Wi-Fi 조작)이며, 리페프처럼 리더기 쪽 Wi-Fi 서버가 필요한 경우에는 [GitHub Releases](https://github.com/tnalss/ink-remote/releases)의 `InkRemote.apk`(리더기+리모컨 통합판)를 리더기에 설치해 주세요.
+
+---
+
 ## 사용 시나리오별 한눈에 보기
 
 | 리더기 (대상 기기) | 폰 (리모컨) | 사용하는 모드 | 리더기 쪽 준비 |

@@ -13,6 +13,19 @@ Forgot your Bluetooth page turner? **InkRemote** is an ultra-lightweight (~150â€
 
 ---
 
+## Google Play Closed Testing (Phone Remote)
+
+Closed testing is underway ahead of the public Google Play release (12 testers Ã— 14 days):
+
+1. **Join the Tester Google Group**: https://groups.google.com/g/inkremote
+2. **Opt-in & Install on Google Play**: https://play.google.com/apps/testing/com.reoitapp.inkremote
+
+> - Open step 2 with the **exact same Google account** used to join the group in step 1.
+> - If initial store review is still pending when you see this, joining the Google Group in advance lets you install immediately once approved.
+> - **Edition note**: The Play Store build is the **Phone Remote edition** (Bluetooth HID + Local Wi-Fi client). For non-Bluetooth readers that need the reader-side Wi-Fi server, install `InkRemote.apk` (full edition) on your e-reader from [GitHub Releases](https://github.com/tnalss/ink-remote/releases).
+
+---
+
 ## Which Mode Should I Use?
 
 | Reader Device | Phone (Remote) | Mode | What You Need on the Reader |
