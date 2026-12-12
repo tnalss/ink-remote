@@ -12,12 +12,12 @@ layout.buildDirectory.set(file("build-gradle"))
 
 android {
     namespace = "com.reoitapp.inkremote"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.reoitapp.inkremote"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 5
         versionName = "1.2.2"
     }
