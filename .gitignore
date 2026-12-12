@@ -16,3 +16,8 @@ __pycache__/
 Thumbs.db
 .idea/
 .vscode/
+local.properties
+.gradle/
+build-gradle/
+*.aab
+*.p12

@@ -142,7 +142,11 @@ public final class RemotePrefs {
     }
 
     public static boolean isClientBtMode(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_CLIENT_BT_MODE, false);
+        SharedPreferences p = prefs(ctx);
+        if (!p.contains(KEY_CLIENT_BT_MODE)) {
+            return Build.VERSION.SDK_INT >= 28;
+        }
+        return p.getBoolean(KEY_CLIENT_BT_MODE, false);
     }
 
     public static void setClientBtMode(Context ctx, boolean btMode) {

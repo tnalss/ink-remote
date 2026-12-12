@@ -223,6 +223,7 @@ public class RemoteServerService extends Service {
         sPortError = 0;
         lastNeedAccessibility = false;
         sRunning = true;
+        updateForegroundNotification();
 
         if (wifiManager != null) {
             if (RemotePrefs.isAutoWifi(this) && !wifiManager.isWifiEnabled()) {
@@ -246,7 +247,7 @@ public class RemoteServerService extends Service {
         filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
         filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
         filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-        registerReceiver(networkReceiver, filter);
+        Api26Helper.registerReceiverNotExported(this, networkReceiver, filter);
         receiverRegistered = true;
 
         int port = RemotePrefs.getPort(this);
@@ -377,7 +378,11 @@ public class RemoteServerService extends Service {
     private void updateForegroundNotification() {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, piFlags);
         String sub = !TextUtils.isEmpty(sCurrentUrl) ? sCurrentUrl : getStatusText(this);
         Notification notif = Api26Helper.buildForegroundNotification(
                 this,
@@ -385,7 +390,7 @@ public class RemoteServerService extends Service {
                 sub,
                 pi
         );
-        startForeground(NOTIF_ID, notif);
+        Api26Helper.startForegroundConnectedDevice(this, NOTIF_ID, notif);
     }
 
     private void notifyStateChanged() {

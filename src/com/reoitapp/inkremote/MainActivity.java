@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Api28BtHidHelper btHidHelper = new Api28BtHidHelper();
+    private boolean serverModeSupported = true;
     private boolean isServerTab = true;
     private boolean isClientBt = false;
     private boolean receiverRegistered = false;
@@ -87,6 +89,7 @@ public class MainActivity extends Activity {
     // Top tab bar
     private LinearLayout rootLayout;
     private LinearLayout modeBar;
+    private TextView remoteOnlyTitleView;
     private Button tabServerBtn;
     private Button tabClientBtn;
     private Button settingsBtn;
@@ -165,7 +168,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        isServerTab = RemotePrefs.isServerMode(this);
+        serverModeSupported = isServerServiceDeclared();
+        isServerTab = serverModeSupported && RemotePrefs.isServerMode(this);
         isClientBt = RemotePrefs.isClientBtMode(this);
         btStatusText = tr("블루투스 준비 중...", "Preparing Bluetooth...");
         buildUi();
@@ -276,22 +280,53 @@ public class MainActivity extends Activity {
     }
 
     private void registerReceiverSafe() {
-        if (receiverRegistered) return;
+        if (!serverModeSupported || receiverRegistered) return;
         IntentFilter filter = new IntentFilter(RemoteServerService.ACTION_STATE_CHANGED);
-        registerReceiver(stateReceiver, filter);
+        Api26Helper.registerReceiverNotExported(this, stateReceiver, filter);
         receiverRegistered = true;
+    }
+
+    private boolean isServerServiceDeclared() {
+        try {
+            getPackageManager().getServiceInfo(
+                    new ComponentName(this, RemoteServerService.class), 0);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isAccessibilityServiceDeclared() {
+        try {
+            getPackageManager().getServiceInfo(
+                    new ComponentName(this, InkRemoteAccessibilityService.class), 0);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private void buildUi() {
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setPadding(dp(14), dp(10), dp(14), dp(10));
+        Api26Helper.applySystemBarInsets(rootLayout, dp(14), dp(10), dp(14), dp(10));
 
-        // 상단 모드 전환 바 (리더기 | 리모컨 | 설정)
+        // 상단 모드 전환 바 (리더기 | 리모컨 | 설정) — 리모컨 전용 빌드는 (InkRemote | 설정)
         modeBar = new LinearLayout(this);
         modeBar.setOrientation(LinearLayout.HORIZONTAL);
         modeBar.setGravity(Gravity.CENTER_VERTICAL);
         modeBar.setPadding(0, 0, 0, dp(10));
+
+        remoteOnlyTitleView = new TextView(this);
+        remoteOnlyTitleView.setText("InkRemote");
+        remoteOnlyTitleView.setTextColor(D_FG);
+        remoteOnlyTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        remoteOnlyTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        remoteOnlyTitleView.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        remoteOnlyTitleView.setVisibility(serverModeSupported ? View.GONE : View.VISIBLE);
+        modeBar.addView(remoteOnlyTitleView);
 
         tabServerBtn = makeFlatButton(tr("리더기", "Reader"), 0, dp(36), 14);
         LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -303,6 +338,9 @@ public class MainActivity extends Activity {
                 switchTab(true);
             }
         });
+        if (!serverModeSupported) {
+            tabServerBtn.setVisibility(View.GONE);
+        }
         modeBar.addView(tabServerBtn);
 
         tabClientBtn = makeFlatButton(tr("리모컨", "Remote"), 0, dp(36), 14);
@@ -315,6 +353,9 @@ public class MainActivity extends Activity {
                 switchTab(false);
             }
         });
+        if (!serverModeSupported) {
+            tabClientBtn.setVisibility(View.GONE);
+        }
         modeBar.addView(tabClientBtn);
 
         settingsBtn = makeFlatButton(tr("설정", "Settings"), dp(68), dp(36), 13);
@@ -492,9 +533,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (RemoteServerService.isRunning()) {
-                    Intent svc = new Intent(MainActivity.this, RemoteServerService.class);
-                    svc.setAction(RemoteServerService.ACTION_STOP);
-                    startService(svc);
+                    stopService(new Intent(MainActivity.this, RemoteServerService.class));
                 }
                 finish();
             }
@@ -714,6 +753,9 @@ public class MainActivity extends Activity {
     }
 
     private void switchTab(boolean serverMode) {
+        if (!serverModeSupported) {
+            serverMode = false;
+        }
         isServerTab = serverMode;
         RemotePrefs.setServerMode(this, serverMode);
         applyModeVisibility();
@@ -755,6 +797,7 @@ public class MainActivity extends Activity {
 
         if (isServerTab) {
             rootLayout.setBackgroundColor(L_BG);
+            Api26Helper.applySystemBarAppearance(this, true);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             styleButton(tabServerBtn, true, true);
             styleButton(tabClientBtn, false, true);
@@ -762,6 +805,7 @@ public class MainActivity extends Activity {
             refreshServerUi();
         } else {
             rootLayout.setBackgroundColor(D_BG);
+            Api26Helper.applySystemBarAppearance(this, false);
             applyClientScreenFlag();
             styleDarkPillButton(tabServerBtn, false);
             styleDarkPillButton(tabClientBtn, true);
@@ -1039,7 +1083,7 @@ public class MainActivity extends Activity {
             final boolean swap = RemotePrefs.isSwapKeys(this);
             final boolean autoWifi = RemotePrefs.isAutoWifi(this);
             final int timeoutMin = RemotePrefs.getIdleTimeoutMin(this);
-            final boolean hasAcc = Build.VERSION.SDK_INT >= 24;
+            final boolean hasAcc = Build.VERSION.SDK_INT >= 24 && isAccessibilityServiceDeclared();
 
             String eng = RemotePrefs.getEngine(this);
             String engLabel = RemotePrefs.ENGINE_ACCESSIBILITY.equals(eng) ? tr("접근성", "Accessibility")
@@ -1184,10 +1228,12 @@ public class MainActivity extends Activity {
 
     private void onToggleServer() {
         Intent svc = new Intent(this, RemoteServerService.class);
-        svc.setAction(RemoteServerService.isRunning()
-                ? RemoteServerService.ACTION_STOP
-                : RemoteServerService.ACTION_START);
-        startService(svc);
+        if (RemoteServerService.isRunning()) {
+            stopService(svc);
+        } else {
+            svc.setAction(RemoteServerService.ACTION_START);
+            Api26Helper.startForegroundServiceCompat(this, svc);
+        }
     }
 
     private void refreshServerUi() {
@@ -1200,7 +1246,7 @@ public class MainActivity extends Activity {
         styleButton(srvHomeBtn, false, running);
         srvStopCloseBtn.setText(running ? tr("끄고 닫기", "Stop & Close") : tr("닫기", "Close"));
 
-        if (Build.VERSION.SDK_INT >= 24) {
+        if (Build.VERSION.SDK_INT >= 24 && isAccessibilityServiceDeclared()) {
             boolean accOn = InkRemoteAccessibilityService.isEnabledNow();
             accBanner.setVisibility(accOn ? View.GONE : View.VISIBLE);
         } else {

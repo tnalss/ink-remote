@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/tnalss/ink-remote)](https://github.com/tnalss/ink-remote/releases)
 
-Forgot your Bluetooth page turner? **InkRemote** is an ultra-lightweight (~120 KB) native Android app that turns your smartphone into a wireless page-turning remote for almost any e-reader or tablet.
+Forgot your Bluetooth page turner? **InkRemote** is an ultra-lightweight (~150–220 KB) native Android app that turns your smartphone into a wireless page-turning remote for almost any e-reader or tablet.
 
 - **Bluetooth-capable readers / tablets / iPad**: Turn an **Android 9+ phone** into a genuine Bluetooth HID keyboard — **no app, no Wi-Fi, and no root needed on the reader.**
 - **Wi-Fi-only e-readers / iPhone users**: Use **Wi-Fi mode** to turn pages from the phone app (using volume keys or touch) or scan the built-in QR code from any mobile browser.
@@ -23,9 +23,10 @@ Forgot your Bluetooth page turner? **InkRemote** is an ultra-lightweight (~120 K
 
 ---
 
-## Highlights (v1.2.0)
+## Highlights (v1.2.2)
 
-- **Clean Minimal UI**: Distraction-free OLED pure-black remote (`‹ Prev` / `Next ›`) and high-contrast E-Ink reader mode with all advanced options tucked neatly into **Settings**.
+- **Clean Minimal UI & Adaptive Icon**: Distraction-free OLED pure-black remote (`‹ Prev` / `Next ›`) and high-contrast E-Ink reader mode with a crisp adaptive icon, with all advanced options tucked neatly into **Settings**.
+- **Android 15+ (`targetSdk 35`) Ready & Smart Auto-Reconnect**: Supports Android 15+ edge-to-edge system bars cleanly while preserving Android 4.4.2 KitKat compatibility, defaults to Bluetooth mode on Android 9+ phones, and auto-reconnects to your last paired device.
 - **English & Korean Support**: Switch live between **Auto**, **English**, and **한국어** anytime in **Settings** (defaults to English on non-Korean devices).
 - **True Bluetooth HID Keyboard (`Android 9+`)**:
   - Zero reader-side installation — works offline on flights, subways, or cafes.
@@ -59,19 +60,26 @@ adb install -r ./InkRemote.apk
 
 ## Building from Source
 
-Requires Python 3 + Android SDK CLI tools (`aapt2`, `javac`, `d8`, `zipalign`, `apksigner`) — no Gradle wrapper required:
+Requires Python 3 + Android SDK CLI tools (`aapt2`, `javac`, `d8`, `zipalign`, `apksigner`) for the full APK (no Gradle required):
 
 ```bash
 python scripts/build.py
 ```
 
-Outputs a v1+v2 signed APK to `dist/InkRemote.apk`.
+Outputs a v1+v2 signed APK (`dist/InkRemote.apk`) including the E-Ink reader Wi-Fi server.
+
+For the **Google Play Store remote-only App Bundle** (`playstore/AndroidManifest.xml`, without Accessibility/foreground server permissions):
+
+```bash
+./gradlew bundleRelease
+```
 
 ---
 
-## Companion Kit for Legacy E-Ink Readers
+## Companion Kit & Privacy Policy
 
-Looking for lightweight standalone utilities (sleep clock, minimal Bluetooth manager, background app cleaner) and Android 4.4.2 E-Ink tuning guides? Check out [ridipaper-eink-kit](https://github.com/tnalss/ridipaper-eink-kit).
+- **Privacy Policy**: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (Zero data collection, local-only Bluetooth / Wi-Fi)
+- **Legacy E-Ink Companion Kit**: Looking for lightweight standalone utilities (sleep clock, minimal Bluetooth manager, background app cleaner) and Android 4.4.2 E-Ink tuning guides? Check out [ridipaper-eink-kit](https://github.com/tnalss/ridipaper-eink-kit).
 
 ## License
 

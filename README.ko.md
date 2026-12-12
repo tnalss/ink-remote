@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/tnalss/ink-remote)](https://github.com/tnalss/ink-remote/releases)
 
-전용 블루투스 리모컨이 없거나 두고 왔을 때, **스마트폰만으로 모든 이북리더기·태블릿을 조작**할 수 있는 초경량(~120 KB) 네이티브 안드로이드 앱입니다.
+전용 블루투스 리모컨이 없거나 두고 왔을 때, **스마트폰만으로 모든 이북리더기·태블릿을 조작**할 수 있는 초경량(~150–220 KB) 네이티브 안드로이드 앱입니다.
 
 - **블루투스 지원 리더기 · 태블릿 · iPad**: Android 9+ 폰이 진짜 블루투스 리모컨(HID 키보드)으로 동작합니다. **리더기 쪽 앱 설치·Wi-Fi·루팅 모두 불필요!**
 - **블루투스 없는 리더기 / 아이폰 사용자**: **Wi-Fi 모드**로 같은 망의 폰 볼륨키 또는 QR 웹 브라우저로 즉시 페이지를 넘깁니다.
@@ -23,9 +23,10 @@
 
 ---
 
-## 주요 기능 (v1.2.0)
+## 주요 기능 (v1.2.2)
 
-- **미니멀 심플 UI**: 복잡한 버튼과 전문 용어를 덜어낸 OLED 순흑 리모컨(`‹ 이전` / `다음 ›`)과 고대비 E-Ink 리더기 화면. 부가 옵션은 상단 **`설정`** 에 깔끔하게 정리했습니다.
+- **미니멀 심플 UI & 새 Adaptive 아이콘**: 복잡한 버튼과 전문 용어를 덜어낸 OLED 순흑 리모컨(`‹ 이전` / `다음 ›`)과 고대비 E-Ink 리더기 화면, 직관적인 책장 넘김 아이콘. 부가 옵션은 상단 **`설정`** 에 깔끔하게 정리했습니다.
+- **Android 15+ (`targetSdk 35`) 대응 & 자동 재연결**: Android 4.4.2(KitKat) 호환성은 그대로 유지하면서 Android 15+ Edge-to-Edge 여백을 지원하고, Android 9+ 폰에서는 기본 블루투스 모드로 시작해 마지막 연결 리더기에 자동 재연결합니다.
 - **한글 / 영문 실시간 언어 전환**: **`설정` → `언어 / Language`** 에서 앱 재시작 없이 `자동` · `English` · `한국어` 즉시 전환 *(영문 환경 기기에서는 기본 영어로 실행)*.
 - **블루투스 리모컨 모드 *(Android 9+ 폰, Wi-Fi·리더기 앱 설치 불필요)***:
   - 지하철·비행기 등 오프라인에서도 바로 작동.
@@ -59,17 +60,24 @@ adb install -r ./InkRemote.apk
 
 ## 소스에서 직접 빌드하기
 
-Gradle 없이 Python 3 + Android SDK CLI(`aapt2`, `javac`, `d8`, `zipalign`, `apksigner`)로 빌드합니다:
+Gradle 없이 Python 3 + Android SDK CLI(`aapt2`, `javac`, `d8`, `zipalign`, `apksigner`)로 통합 APK를 빌드합니다:
 
 ```bash
 python scripts/build.py
 ```
 
+**Google Play 스토어 리모컨 전용 AAB 번들**(`playstore/AndroidManifest.xml`, 접근성·포그라운드 서버 권한 제외)은 아래 명령으로 빌드합니다:
+
+```bash
+./gradlew bundleRelease
+```
+
 ---
 
-## 구형 E-Ink 기기용 동반 유틸리티
+## 개인정보 처리방침 & 동반 유틸리티
 
-Android 4.4.2 E-Ink 리더기용 시계·블루투스 관리·앱 정리 도구 및 `AlReader`+`SCViewer` 세팅 가이드는 [ridipaper-eink-kit](https://github.com/tnalss/ridipaper-eink-kit) 리포지토리를 참고하세요.
+- **개인정보 처리방침**: [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (개인정보 미수집, 로컬 블루투스/Wi-Fi 전용)
+- **구형 E-Ink 기기용 동반 유틸리티**: Android 4.4.2 E-Ink 리더기용 시계·블루투스 관리·앱 정리 도구 및 `AlReader`+`SCViewer` 세팅 가이드는 [ridipaper-eink-kit](https://github.com/tnalss/ridipaper-eink-kit) 리포지토리를 참고하세요.
 
 ## 라이선스
 
