@@ -21,14 +21,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -44,17 +48,27 @@ import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class MainActivity extends Activity {
 
@@ -103,6 +117,9 @@ public class MainActivity extends Activity {
     private TextView accStatusText;
     private Button accOpenBtn;
     private LinearLayout qrBox;
+    private LinearLayout codeBox;
+    private TextView codeLabelView;
+    private TextView codeValueView;
     private ImageView qrImageView;
     private TextView urlView;
     private TextView qrGuideView;
@@ -120,6 +137,7 @@ public class MainActivity extends Activity {
     private Button subBtBtn;
     private TextView cliTargetView;
     private TextView cliStatusView;
+    private Button cliCodeBtn;
     private Button cliScanBtn;
     private Button cliPrevBtn;
     private Button cliNextBtn;
@@ -464,8 +482,35 @@ public class MainActivity extends Activity {
         qrBoxLp.bottomMargin = dp(8);
         qrBox.setLayoutParams(qrBoxLp);
 
+        codeBox = new LinearLayout(this);
+        codeBox.setOrientation(LinearLayout.VERTICAL);
+        codeBox.setGravity(Gravity.CENTER);
+        codeBox.setPadding(dp(18), dp(8), dp(18), dp(8));
+        codeBox.setBackground(makeBox(L_SOFT, L_FG, 2, 10));
+        LinearLayout.LayoutParams codeBoxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        codeBoxLp.bottomMargin = dp(10);
+        codeBox.setLayoutParams(codeBoxLp);
+
+        codeLabelView = new TextView(this);
+        codeLabelView.setText(tr("연결 코드", "Connect Code"));
+        codeLabelView.setTextColor(L_SUB);
+        codeLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        codeLabelView.setGravity(Gravity.CENTER);
+        codeBox.addView(codeLabelView);
+
+        codeValueView = new TextView(this);
+        codeValueView.setTextColor(L_FG);
+        codeValueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
+        codeValueView.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        codeValueView.setGravity(Gravity.CENTER);
+        codeValueView.setPadding(0, dp(2), 0, 0);
+        codeBox.addView(codeValueView);
+        codeBox.setVisibility(View.GONE);
+        qrBox.addView(codeBox);
+
         qrImageView = new ImageView(this);
-        int qrPx = dp(210);
+        int qrPx = dp(170);
         LinearLayout.LayoutParams qrImgLp = new LinearLayout.LayoutParams(qrPx, qrPx);
         qrImgLp.bottomMargin = dp(10);
         qrImageView.setLayoutParams(qrImgLp);
@@ -625,9 +670,21 @@ public class MainActivity extends Activity {
         });
         topCard.addView(infoCol);
 
-        cliScanBtn = makeFlatButton("찾기", dp(72), dp(36), 13);
-        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(72), dp(36));
-        scLp.leftMargin = dp(10);
+        cliCodeBtn = makeFlatButton("코드", dp(62), dp(36), 13);
+        LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(dp(62), dp(36));
+        cdLp.leftMargin = dp(8);
+        cliCodeBtn.setLayoutParams(cdLp);
+        cliCodeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPairCodeDialog();
+            }
+        });
+        topCard.addView(cliCodeBtn);
+
+        cliScanBtn = makeFlatButton("찾기", dp(64), dp(36), 13);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(64), dp(36));
+        scLp.leftMargin = dp(6);
         cliScanBtn.setLayoutParams(scLp);
         cliScanBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -767,9 +824,11 @@ public class MainActivity extends Activity {
         settingsBtn.setText(tr("설정", "Settings"));
         accStatusText.setText(tr("무루트 사용 시 접근성 권한을 켜주세요", "Enable Accessibility for rootless mode"));
         accOpenBtn.setText(tr("권한 켜기", "Enable"));
+        if (codeLabelView != null) codeLabelView.setText(tr("연결 코드", "Connect Code"));
         srvHomeBtn.setText(tr("홈으로", "Home"));
         subWifiBtn.setText("Wi-Fi");
         subBtBtn.setText(tr("블루투스", "Bluetooth"));
+        if (cliCodeBtn != null) cliCodeBtn.setText(tr("코드", "Code"));
         cliPrevBtn.setText(tr("‹  이전", "‹  Prev"));
         cliNextBtn.setText(tr("다음  ›", "Next  ›"));
         if (cliCoolBtn != null) cliCoolBtn.setText(tr("차갑게", "Cool"));
@@ -847,6 +906,7 @@ public class MainActivity extends Activity {
         styleDarkSegmentButton(subBtBtn, isClientBt);
 
         if (isClientBt) {
+            cliCodeBtn.setVisibility(View.GONE);
             cliLightBar.setVisibility(View.GONE);
             if (!Api28BtHidHelper.isSupported()) {
                 cliScanBtn.setText(tr("미지원", "N/A"));
@@ -895,14 +955,17 @@ public class MainActivity extends Activity {
                 }
             }
         } else {
+            cliCodeBtn.setVisibility(View.VISIBLE);
+            cliCodeBtn.setText(tr("코드", "Code"));
+            styleDarkActionButton(cliCodeBtn, !hasClientTarget());
             cliScanBtn.setText(tr("찾기", "Find"));
-            styleDarkActionButton(cliScanBtn, !hasClientTarget());
+            styleDarkActionButton(cliScanBtn, false);
             if (hasClientTarget()) {
                 String host = clientBaseOrigin.replace("http://", "");
                 cliTargetView.setText(!TextUtils.isEmpty(clientModelName) ? clientModelName : host);
             } else {
                 cliTargetView.setText(tr("연결 안 됨", "Not Connected"));
-                cliStatusView.setText(tr("[찾기]를 눌러 리더기를 연결하세요", "Tap Find to connect your e-reader"));
+                cliStatusView.setText(tr("[찾기] 또는 [코드]로 리더기를 연결하세요", "Tap Find or Code to connect your e-reader"));
             }
         }
     }
@@ -1254,13 +1317,20 @@ public class MainActivity extends Activity {
         }
 
         String url = RemoteServerService.getCurrentUrl();
+        String code = RemoteServerService.getCurrentCode();
         if (running && !TextUtils.isEmpty(url)) {
             qrBox.setBackground(makeBox(L_BG, L_FG, 2, 10));
+            if (!TextUtils.isEmpty(code)) {
+                codeValueView.setText(formatPairCodeDisplay(code));
+                codeBox.setVisibility(View.VISIBLE);
+            } else {
+                codeBox.setVisibility(View.GONE);
+            }
             qrImageView.setVisibility(View.VISIBLE);
             if (!url.equals(lastQrUrl) || currentQrBitmap == null) {
                 recycleQrBitmap();
                 try {
-                    currentQrBitmap = QrCodeGenerator.renderBitmap(url, dp(210));
+                    currentQrBitmap = QrCodeGenerator.renderBitmap(url, dp(170));
                     qrImageView.setImageBitmap(currentQrBitmap);
                     lastQrUrl = url;
                 } catch (Exception e) {
@@ -1270,14 +1340,16 @@ public class MainActivity extends Activity {
             }
             urlView.setText(url);
             urlView.setVisibility(View.VISIBLE);
-            qrGuideView.setText(tr("폰 InkRemote 또는 카메라로 연결", "Scan QR or connect via InkRemote"));
+            qrGuideView.setText(tr("폰 InkRemote에서 [코드] 입력 또는 QR 스캔", "Enter code in InkRemote or scan QR"));
         } else if (running) {
             qrBox.setBackground(makeBox(L_SOFT, L_MUTED, 1, 10));
+            codeBox.setVisibility(View.GONE);
             qrImageView.setVisibility(View.GONE);
             urlView.setVisibility(View.GONE);
             qrGuideView.setText(tr("Wi-Fi 연결을 기다리는 중...", "Waiting for Wi-Fi..."));
         } else {
             qrBox.setBackground(makeBox(L_SOFT, L_MUTED, 1, 10));
+            codeBox.setVisibility(View.GONE);
             qrImageView.setVisibility(View.GONE);
             urlView.setVisibility(View.GONE);
             lastQrUrl = "";
@@ -1353,6 +1425,370 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private String formatPairCodeDisplay(String code) {
+        if (TextUtils.isEmpty(code)) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < code.length(); i++) {
+            if (i > 0) sb.append(' ');
+            sb.append(code.charAt(i));
+        }
+        return sb.toString();
+    }
+
+    private void showPairCodeDialog() {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        et.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true);
+        et.setHint("0000");
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        et.setPadding(dp(12), dp(14), dp(12), dp(14));
+
+        final AtomicBoolean submitted = new AtomicBoolean(false);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(tr("4자리 연결 코드 입력", "Enter 4-Digit Code"))
+                .setMessage(tr("리더기 화면에 표시된 숫자 4자리를 입력하세요.", "Enter the 4-digit code shown on your e-reader."))
+                .setView(et)
+                .setPositiveButton(tr("연결", "Connect"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        String code = et.getText().toString().trim();
+                        if (code.matches("\\d{4}")) {
+                            if (submitted.compareAndSet(false, true)) {
+                                connectByPairCode(code);
+                            }
+                        } else {
+                            showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
+                        }
+                    }
+                })
+                .setNegativeButton(tr("취소", "Cancel"), null)
+                .create();
+
+        et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    String code = et.getText().toString().trim();
+                    if (code.matches("\\d{4}")) {
+                        if (submitted.compareAndSet(false, true)) {
+                            dialog.dismiss();
+                            connectByPairCode(code);
+                        }
+                    } else {
+                        showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        et.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (s == null) return;
+                String code = s.toString().trim();
+                if (code.length() == 4 && code.matches("\\d{4}") && submitted.compareAndSet(false, true)) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (dialog.isShowing()) {
+                                dialog.dismiss();
+                            }
+                            connectByPairCode(code);
+                        }
+                    });
+                }
+            }
+        });
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        et.requestFocus();
+    }
+
+    private void connectByPairCode(final String code) {
+        if (TextUtils.isEmpty(code) || !code.matches("\\d{4}")) {
+            showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
+            return;
+        }
+        if (clientSearching) {
+            showToast(tr("이미 리더기를 찾는 중입니다.", "Already searching for a reader."));
+            return;
+        }
+        clientSearching = true;
+        cliStatusView.setText(tr("코드 " + code + " 리더기 찾는 중...", "Connecting with code " + code + "..."));
+
+        final String savedOrigin = extractOrigin(
+                !TextUtils.isEmpty(clientBaseOrigin) ? clientBaseOrigin : RemotePrefs.getLastClientUrl(this));
+        final int port = RemotePrefs.getPort(this);
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                FoundReader matched = null;
+
+                // 1단계: 최근 연결 IP 직결 시도 (<0.1초)
+                if (!TextUtils.isEmpty(savedOrigin)) {
+                    JSONObject obj = httpGetStateFast(savedOrigin + "/api/" + code + "/state", 450, 600);
+                    if (obj != null) {
+                        matched = foundReaderFromOrigin(savedOrigin, code, obj, port);
+                    }
+                }
+
+                // 2단계: UDP 브로드캐스트 탐색 (0.4~0.8초)
+                if (matched == null) {
+                    List<FoundReader> udpList = discoverViaUdp(2, 350, code);
+                    for (FoundReader r : udpList) {
+                        if (code.equals(r.token)) {
+                            matched = r;
+                            break;
+                        }
+                    }
+                }
+
+                // 3단계: /24 서브넷 병렬 HTTP 스캔 폴백 (UDP 차단 공유기·핫스팟 대응)
+                if (matched == null) {
+                    matched = scanSubnetByCode(code, port);
+                }
+
+                final FoundReader result = matched;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        clientSearching = false;
+                        if (isFinishing()) return;
+                        if (result != null) {
+                            selectFoundReader(result);
+                            cliStatusView.setText(tr(
+                                    "연결됨 (코드 " + code + ") · 볼륨 하: 다음 / 상: 이전",
+                                    "Connected (Code " + code + ") · Vol Down: Next / Up: Prev"));
+                        } else {
+                            cliStatusView.setText(tr(
+                                    "코드 " + code + " 리더기를 찾지 못했습니다. 같은 Wi-Fi인지 확인하세요.",
+                                    "Reader with code " + code + " not found. Check same Wi-Fi."));
+                        }
+                    }
+                });
+            }
+        }, "InkRemoteCodeConnect").start();
+    }
+
+    private String extractOrigin(String urlOrOrigin) {
+        if (TextUtils.isEmpty(urlOrOrigin)) return "";
+        String s = urlOrOrigin.trim();
+        if (!s.startsWith("http://") && !s.startsWith("https://")) {
+            s = "http://" + s;
+        }
+        int rIdx = s.indexOf("/r/");
+        if (rIdx > 7) {
+            s = s.substring(0, rIdx);
+        }
+        int apiIdx = s.indexOf("/api/");
+        if (apiIdx > 7) {
+            s = s.substring(0, apiIdx);
+        }
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
+    }
+
+    private FoundReader foundReaderFromOrigin(String origin, String code, JSONObject obj, int defaultPort) {
+        String hostPort = origin.replace("http://", "").replace("https://", "");
+        String ip = hostPort;
+        int port = defaultPort;
+        int colon = hostPort.lastIndexOf(':');
+        if (colon > 0) {
+            ip = hostPort.substring(0, colon);
+            try {
+                port = Integer.parseInt(hostPort.substring(colon + 1));
+            } catch (Exception ignored) {
+            }
+        }
+        String model = obj != null ? obj.optString("model", "E-Reader") : "E-Reader";
+        if (TextUtils.isEmpty(model)) model = "E-Reader";
+        return new FoundReader(ip, port, code, model);
+    }
+
+    private FoundReader scanSubnetByCode(final String code, final int port) {
+        Set<String> selfIps = new LinkedHashSet<String>();
+        Set<String> prefixes = collectLocalIpv4Prefixes(selfIps);
+        if (prefixes.isEmpty()) {
+            return null;
+        }
+
+        final AtomicReference<FoundReader> matched = new AtomicReference<FoundReader>(null);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final ExecutorService pool = Executors.newFixedThreadPool(48);
+
+        try {
+            for (final String prefix : prefixes) {
+                for (int i = 1; i <= 254; i++) {
+                    if (cancelled.get()) break;
+                    final String ip = prefix + i;
+                    if (selfIps.contains(ip)) continue;
+                    pool.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (cancelled.get() || Thread.currentThread().isInterrupted()) return;
+                            String url = "http://" + ip + ":" + port + "/api/" + code + "/state";
+                            JSONObject obj = httpGetStateFast(url, 350, 500);
+                            if (obj != null && cancelled.compareAndSet(false, true)) {
+                                String model = obj.optString("model", "E-Reader");
+                                if (TextUtils.isEmpty(model)) model = "E-Reader";
+                                matched.set(new FoundReader(ip, port, code, model));
+                                pool.shutdownNow();
+                            }
+                        }
+                    });
+                }
+            }
+            pool.shutdown();
+            pool.awaitTermination(4, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } finally {
+            pool.shutdownNow();
+        }
+        return matched.get();
+    }
+
+    private Set<String> collectLocalIpv4Prefixes(Set<String> selfIps) {
+        Set<String> prefixes = new LinkedHashSet<String>();
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                WifiInfo wi = wm.getConnectionInfo();
+                if (wi != null && wi.getIpAddress() != 0) {
+                    int ipInt = wi.getIpAddress();
+                    String ip = String.format(Locale.US, "%d.%d.%d.%d",
+                            (ipInt & 0xff), (ipInt >> 8 & 0xff), (ipInt >> 16 & 0xff), (ipInt >> 24 & 0xff));
+                    if (isPrivateIpv4(ip)) {
+                        selfIps.add(ip);
+                        prefixes.add(ipv4Prefix(ip));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+            while (en != null && en.hasMoreElements()) {
+                NetworkInterface intf = en.nextElement();
+                if (intf.isLoopback() || !intf.isUp()) continue;
+                Enumeration<InetAddress> addrs = intf.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                        String ip = addr.getHostAddress();
+                        if (isPrivateIpv4(ip)) {
+                            selfIps.add(ip);
+                            prefixes.add(ipv4Prefix(ip));
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return prefixes;
+    }
+
+    private boolean isPrivateIpv4(String ip) {
+        if (TextUtils.isEmpty(ip)) return false;
+        if (ip.startsWith("192.168.") || ip.startsWith("10.")) {
+            return true;
+        }
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\.");
+            if (parts.length == 4) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return false;
+    }
+
+    private String ipv4Prefix(String ip) {
+        int lastDot = ip.lastIndexOf('.');
+        return lastDot > 0 ? ip.substring(0, lastDot + 1) : "";
+    }
+
+    private List<FoundReader> discoverViaUdp(int rounds, int timeoutMs, String targetCode) {
+        Map<String, FoundReader> found = new LinkedHashMap<String, FoundReader>();
+        DatagramSocket ds = null;
+        try {
+            ds = new DatagramSocket();
+            ds.setBroadcast(true);
+            ds.setSoTimeout(timeoutMs);
+
+            byte[] req = RemoteServerService.DISCOVER_REQ.getBytes(UTF8);
+            List<InetAddress> targets = getBroadcastAddresses();
+            for (int round = 0; round < rounds; round++) {
+                for (InetAddress addr : targets) {
+                    try {
+                        ds.send(new DatagramPacket(req, req.length, addr, RemoteServerService.DISCOVERY_UDP_PORT));
+                    } catch (Exception ignored) {
+                    }
+                }
+                long end = System.currentTimeMillis() + timeoutMs;
+                byte[] buf = new byte[256];
+                while (System.currentTimeMillis() < end) {
+                    try {
+                        DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+                        ds.receive(pkt);
+                        String resp = new String(pkt.getData(), 0, pkt.getLength(), UTF8).trim();
+                        if (resp.startsWith(RemoteServerService.DISCOVER_RESP_PREFIX)) {
+                            String[] parts = resp.split("\\|", 4);
+                            if (parts.length >= 3) {
+                                int port = Integer.parseInt(parts[1]);
+                                String tok = parts[2];
+                                String model = parts.length >= 4 ? parts[3] : "E-Reader";
+                                String ip = pkt.getAddress().getHostAddress();
+                                FoundReader reader = new FoundReader(ip, port, tok, model);
+                                found.put(ip, reader);
+                                if (!TextUtils.isEmpty(targetCode) && targetCode.equals(tok)) {
+                                    return new ArrayList<FoundReader>(found.values());
+                                }
+                            }
+                        }
+                    } catch (Exception timeoutOrErr) {
+                        break;
+                    }
+                }
+                if (TextUtils.isEmpty(targetCode) && !found.isEmpty() && round >= 1) {
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (ds != null) {
+                try {
+                    ds.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return new ArrayList<FoundReader>(found.values());
+    }
+
     private void startUdpDiscovery(final boolean silentIfNotFound) {
         if (clientSearching) return;
         clientSearching = true;
@@ -1361,67 +1797,16 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final Map<String, FoundReader> found = new LinkedHashMap<String, FoundReader>();
-                DatagramSocket ds = null;
-                try {
-                    ds = new DatagramSocket();
-                    ds.setBroadcast(true);
-                    ds.setSoTimeout(450);
-
-                    byte[] req = RemoteServerService.DISCOVER_REQ.getBytes(UTF8);
-                    List<InetAddress> targets = getBroadcastAddresses();
-                    for (int round = 0; round < 3; round++) {
-                        for (InetAddress addr : targets) {
-                            try {
-                                ds.send(new DatagramPacket(req, req.length, addr, RemoteServerService.DISCOVERY_UDP_PORT));
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        long end = System.currentTimeMillis() + 450L;
-                        byte[] buf = new byte[256];
-                        while (System.currentTimeMillis() < end) {
-                            try {
-                                DatagramPacket pkt = new DatagramPacket(buf, buf.length);
-                                ds.receive(pkt);
-                                String resp = new String(pkt.getData(), 0, pkt.getLength(), UTF8).trim();
-                                if (resp.startsWith(RemoteServerService.DISCOVER_RESP_PREFIX)) {
-                                    String[] parts = resp.split("\\|", 4);
-                                    if (parts.length >= 3) {
-                                        int port = Integer.parseInt(parts[1]);
-                                        String tok = parts[2];
-                                        String model = parts.length >= 4 ? parts[3] : "E-Reader";
-                                        String ip = pkt.getAddress().getHostAddress();
-                                        found.put(ip, new FoundReader(ip, port, tok, model));
-                                    }
-                                }
-                            } catch (Exception timeoutOrErr) {
-                                break;
-                            }
-                        }
-                        if (!found.isEmpty() && round >= 1) {
-                            break;
-                        }
-                    }
-                } catch (Exception ignored) {
-                } finally {
-                    if (ds != null) {
-                        try {
-                            ds.close();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-
+                final List<FoundReader> list = discoverViaUdp(3, 450, null);
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
                         clientSearching = false;
                         if (isFinishing()) return;
-                        List<FoundReader> list = new ArrayList<FoundReader>(found.values());
                         if (list.isEmpty()) {
                             cliStatusView.setText(silentIfNotFound && hasClientTarget()
                                     ? tr("자동 탐색 응답 없음 (기존 주소 유지)", "No response (keeping saved URL)")
-                                    : tr("리더기를 찾지 못했습니다. 서버 시작 후 다시 눌러주세요.", "Reader not found. Start server and try again."));
+                                    : tr("자동 탐색 실패 · [코드]로 4자리 코드를 입력해 보세요", "Not found · Try entering the 4-digit Code"));
                         } else if (list.size() == 1) {
                             selectFoundReader(list.get(0));
                         } else {
@@ -1449,6 +1834,20 @@ public class MainActivity extends Activity {
                             (ip & 0xff), (ip >> 8 & 0xff), (ip >> 16 & 0xff));
                     InetAddress bcast = InetAddress.getByName(sub);
                     if (!list.contains(bcast)) {
+                        list.add(bcast);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+            while (en != null && en.hasMoreElements()) {
+                NetworkInterface intf = en.nextElement();
+                if (intf.isLoopback() || !intf.isUp()) continue;
+                for (java.net.InterfaceAddress ia : intf.getInterfaceAddresses()) {
+                    InetAddress bcast = ia.getBroadcast();
+                    if (bcast != null && !list.contains(bcast)) {
                         list.add(bcast);
                     }
                 }
@@ -1600,6 +1999,40 @@ public class MainActivity extends Activity {
         }
         if (!TextUtils.isEmpty(statusMsg)) {
             cliStatusView.setText(statusMsg);
+        }
+    }
+
+    private JSONObject httpGetStateFast(String urlStr, int connectMs, int readMs) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                return null;
+            }
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), UTF8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line);
+            }
+            br.close();
+            JSONObject obj = new JSONObject(sb.toString());
+            return obj.optBoolean("ok", false) ? obj : null;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 

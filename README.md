@@ -36,7 +36,9 @@ Closed testing is underway ahead of the public Google Play release (12 testers �
 
 ---
 
-## Highlights (v1.2.2)
+## Highlights (v1.3.0)
+
+- **4-Digit Connect Code (No Server · QR Optional)**: The reader now displays a large 4-digit pairing code above the QR code. Enter the 4 digits in the phone app (`Remote` → `Wi-Fi` → **`Code`**) to auto-connect via last IP fast-check → UDP broadcast → parallel `/24` subnet HTTP scan fallback (works even on routers/hotspots that block UDP broadcast).
 
 - **Clean Minimal UI & Adaptive Icon**: Distraction-free OLED pure-black remote (`‹ Prev` / `Next ›`) and high-contrast E-Ink reader mode with a crisp adaptive icon, with all advanced options tucked neatly into **Settings**.
 - **Android 15+ (`targetSdk 35`) Ready & Smart Auto-Reconnect**: Supports Android 15+ edge-to-edge system bars cleanly while preserving Android 4.4.2 KitKat compatibility, defaults to Bluetooth mode on Android 9+ phones, and auto-reconnects to your last paired device.
@@ -47,7 +49,7 @@ Closed testing is underway ahead of the public Google Play release (12 testers �
 - **Wi-Fi & QR Web Remote (`Android 4.4+` / `iPhone`)**:
   - **Rootless Android 7.0–16**: Uses Accessibility gestures (`InkRemote Page Turn`) — works across Kindle, Kobo, Moon+ Reader, Libby, Ridibooks, Millie, and manga apps.
   - **Rooted Android 4.4.2**: Automatically parses `/vendor/usr/keylayout/` and `/system/usr/keylayout/` (`imx-keypad.kl`, `gpio-keys.kl`) for device-specific `PAGE_UP`/`PAGE_DOWN` scan codes and injects them via a persistent `su` pipe.
-  - **UDP Auto-Discovery & Built-in QR Code**: Android clients auto-discover on port `8766`; iPhone/browser clients scan the generated QR code (pure Java, zero external libraries) to open a token-protected controller on port `8765`.
+  - **4-Digit Code, UDP Auto-Discovery & Built-in QR Code**: Android clients connect via 4-digit code (with `/24` subnet scan fallback when UDP broadcast is blocked) or auto-discover on port `8766`; iPhone/browser clients scan the generated QR code (pure Java, zero external libraries) to open a code-protected controller on port `8765`.
   - **Volume-Key Control & Convenience**: Use physical volume keys (`Down = Next`, `Up = Prev`, reversible in Settings), keep-screen-on toggle, optional front-light/warmth controls, auto Wi-Fi toggle, and idle auto-stop timer.
 
 ---
@@ -67,7 +69,7 @@ adb install -r ./InkRemote.apk
 
 ### B. Wi-Fi Mode *(Wi-Fi-only readers · iPhone remote)*
 1. On the **e-reader**, open `InkRemote` (`Reader` tab) and tap **`Start`**, then **`Home`** and open your book. *(On Android 7.0+ without root, enable Accessibility when prompted.)*
-2. On your **Android phone**, switch to **`Remote` → `Wi-Fi`** and tap **`Find`** to auto-connect. On **iPhone**, scan the QR code with the camera to open the web remote.
+2. On your **Android phone**, switch to **`Remote` → `Wi-Fi`** and tap **`Find`** to auto-connect, or tap **`Code`** and enter the 4-digit code shown on the reader. On **iPhone**, scan the QR code with the camera to open the web remote.
 
 ---
 

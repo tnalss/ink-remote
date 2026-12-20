@@ -121,6 +121,10 @@ public class RemoteServerService extends Service {
         return sCurrentUrl;
     }
 
+    public static String getCurrentCode() {
+        return sToken;
+    }
+
     public static String getStatusText() {
         return sStatusText;
     }
@@ -217,7 +221,7 @@ public class RemoteServerService extends Service {
     }
 
     private void startServer() {
-        sToken = generateToken(6);
+        sToken = generatePairCode();
         lastActivityMs = System.currentTimeMillis();
         sLastEventText = "";
         sPortError = 0;
@@ -383,7 +387,9 @@ public class RemoteServerService extends Service {
             piFlags |= PendingIntent.FLAG_IMMUTABLE;
         }
         PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent, piFlags);
-        String sub = !TextUtils.isEmpty(sCurrentUrl) ? sCurrentUrl : getStatusText(this);
+        String sub = !TextUtils.isEmpty(sCurrentUrl)
+                ? I18n.t(this, "코드 " + sToken + " · " + sCurrentUrl, "Code " + sToken + " · " + sCurrentUrl)
+                : getStatusText(this);
         Notification notif = Api26Helper.buildForegroundNotification(
                 this,
                 I18n.t(this, "InkRemote 실행 중", "InkRemote Running"),
@@ -525,7 +531,7 @@ public class RemoteServerService extends Service {
                     }
                 });
             } else {
-                byte[] msg = "Forbidden: scan QR code or use InkRemote app.".getBytes(UTF8);
+                byte[] msg = "Forbidden: enter 4-digit code, scan QR, or use InkRemote app.".getBytes(UTF8);
                 writeResponse(out, 403, "Forbidden", "text/plain; charset=utf-8", msg);
             }
         } catch (Exception e) {
@@ -1022,13 +1028,8 @@ public class RemoteServerService extends Service {
         return Math.max(min, Math.min(max, v));
     }
 
-    private static String generateToken(int len) {
-        String chars = "abcdefghijkmnpqrstuvwxyz23456789";
+    private static String generatePairCode() {
         SecureRandom rnd = new SecureRandom();
-        StringBuilder sb = new StringBuilder(len);
-        for (int i = 0; i < len; i++) {
-            sb.append(chars.charAt(rnd.nextInt(chars.length())));
-        }
-        return sb.toString();
+        return String.valueOf(1000 + rnd.nextInt(9000));
     }
 }
