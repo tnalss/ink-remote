@@ -51,15 +51,31 @@ public final class RemotePrefs {
     }
 
     public static boolean detectDefaultIsServer() {
+        String makerBrand = (Build.MANUFACTURER + " " + Build.BRAND).toUpperCase(Locale.US);
+        String[] phoneMakers = {
+                "SAMSUNG", "GOOGLE", "LGE", "SONY", "ONEPLUS", "OPPO",
+                "VIVO", "REALME", "MOTOROLA", "ASUS", "NOTHING", "POCO", "REDMI"
+        };
+        for (String pm : phoneMakers) {
+            if (makerBrand.contains(pm)) {
+                return false;
+            }
+        }
         if (Build.VERSION.SDK_INT <= 20) {
             return true;
         }
         String sig = (Build.MODEL + " " + Build.MANUFACTURER + " " + Build.DEVICE + " " + Build.PRODUCT)
                 .toUpperCase(Locale.US);
+        if (sig.contains("HIREADER")
+                || (sig.contains("HISENSE") && (sig.contains("A5") || sig.contains("A6")
+                || sig.contains("A7") || sig.contains("A9") || sig.contains("Q5") || sig.contains("TOUCH")))) {
+            return true;
+        }
         String[] ereaderHints = {
                 "RIDI", "PAPER_PRO", "E70Q10", "BOOX", "ONYX", "CREMA", "MEEBOOK",
-                "BIGME", "KOBO", "NOOK", "LIKEBOOK", "BOYUE", "POCKETBOOK", "SAM", "EINK",
-                "PALMA", "HISENSE", "INKPALM", "MOAAN", "HANVON", "SUPERNOTE", "VIWOODS", "DASUNG"
+                "BIGME", "KOBO", "NOOK", "LIKEBOOK", "BOYUE", "POCKETBOOK", "EINK", "E-INK",
+                "PALMA", "INKPALM", "MOAAN", "HANVON", "SUPERNOTE", "VIWOODS", "DASUNG",
+                "KYOBO", "SAM7", "SAM10", "SAM78"
         };
         for (String h : ereaderHints) {
             if (sig.contains(h)) {

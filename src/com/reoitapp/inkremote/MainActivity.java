@@ -1161,7 +1161,7 @@ public class MainActivity extends Activity {
         String n = safeBtName(d).toUpperCase(Locale.US);
         String[] readerHints = {
                 "RIDI", "BOOX", "ONYX", "CREMA", "KOBO", "KINDLE", "MEEBOOK",
-                "BIGME", "IPAD", "TAB", "PAPER", "EINK", "READER", "POCKETBOOK", "SUPERNOTE", "SAM"
+                "BIGME", "IPAD", "TAB", "PAPER", "EINK", "READER", "POCKETBOOK", "SUPERNOTE", "KYOBO"
         };
         for (String h : readerHints) {
             if (n.contains(h)) {
