@@ -36,7 +36,10 @@ Closed testing is underway ahead of the public Google Play release (12 testers �
 
 ---
 
-## Highlights (v1.3.2)
+## Highlights (v1.3.3)
+
+- **Haptic Feedback Toggle**: Turn short vibration on page turns ON or OFF anytime in **Settings → Controls → Haptic Feedback**.
+- **Themed Code & URL Input Modals**: Replaced legacy popup input dialogs for the 4-digit connect code and manual URL entry with custom modal cards matching your active Dark (OLED) or E-Ink (Light) theme.
 
 - **Themed In-App Settings Screen**: Replaced legacy popup dialogs with a dedicated, flicker-free full-screen settings view featuring section cards, `ON / OFF` pill toggles, and segmented controls that seamlessly match your active Dark (OLED) or E-Ink (Light) theme.
 - **Improved Auto Theme Detection**: Fixed an issue where Samsung Galaxy and other smartphones could be mistakenly detected as E-Ink devices in Auto theme mode, and refined Bluetooth device sorting hints.

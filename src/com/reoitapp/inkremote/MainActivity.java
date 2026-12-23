@@ -2,6 +2,7 @@ package com.reoitapp.inkremote;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
@@ -13,7 +14,9 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.util.DisplayMetrics;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -31,6 +34,8 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -1381,6 +1386,7 @@ public class MainActivity extends Activity {
             addLanguageSegmentRow(sysCard, eink);
         } else {
             final boolean vSwap = RemotePrefs.isClientVolSwap(this);
+            final boolean vibe = RemotePrefs.isClientVibrate(this);
             final boolean keep = RemotePrefs.isClientKeepScreen(this);
 
             LinearLayout ctrlCard = addSettingsSection(tr("조작", "Controls"), eink);
@@ -1393,6 +1399,17 @@ public class MainActivity extends Activity {
                         @Override
                         public void onClick(View v) {
                             RemotePrefs.setClientVolSwap(MainActivity.this, !vSwap);
+                            renderSettingsScreen();
+                        }
+                    });
+            addToggleRow(ctrlCard,
+                    tr("버튼 진동 피드백", "Haptic Feedback"),
+                    tr("페이지 넘김 시 짧은 진동", "Short vibration on page turn"),
+                    vibe, eink,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            RemotePrefs.setClientVibrate(MainActivity.this, !vibe);
                             renderSettingsScreen();
                         }
                     });
@@ -1769,7 +1786,9 @@ public class MainActivity extends Activity {
                 showToast(tr("먼저 [연결]을 눌러 기기를 연결하세요.", "Tap Connect first."));
                 return;
             }
-            Api26Helper.vibrateShort(this, 12L);
+            if (RemotePrefs.isClientVibrate(this)) {
+                Api26Helper.vibrateShort(this, 12L);
+            }
             int preset = RemotePrefs.getBtKeyPreset(this);
             boolean ok = btHidHelper.sendPageTurn(next, preset);
             cliStatusView.setText(ok
@@ -1935,52 +1954,139 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private Dialog createThemedDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        return dialog;
+    }
+
+    private LinearLayout makeThemedDialogCard(boolean eink) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(18), dp(18), dp(16));
+        card.setBackground(eink
+                ? makeBox(L_BG, L_FG, 2, 14)
+                : makeBox(Color.parseColor("#181818"), Color.parseColor("#333333"), 1, 16));
+        return card;
+    }
+
+    private void styleThemedEditText(EditText et, boolean eink) {
+        et.setTextColor(eink ? L_FG : D_FG);
+        et.setHintTextColor(eink ? L_MUTED : D_SUB);
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        et.setBackground(eink
+                ? makeBox(L_SOFT, L_FG, 2, 10)
+                : makeBox(D_BG, Color.parseColor("#3A3A3A"), 1, 12));
+    }
+
+    private LinearLayout makeThemedDialogButtons(final Dialog dialog, String cancelLabel, String okLabel,
+                                                 boolean eink, final Runnable onOk) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        rLp.topMargin = dp(16);
+        row.setLayoutParams(rLp);
+
+        Button cancelBtn = makeFlatButton(cancelLabel, 0, dp(42), 14);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        cLp.rightMargin = dp(8);
+        cancelBtn.setLayoutParams(cLp);
+        styleClientActionButton(cancelBtn, false, eink);
+        cancelBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+            }
+        });
+        row.addView(cancelBtn);
+
+        Button okBtn = makeFlatButton(okLabel, 0, dp(42), 14);
+        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1f));
+        styleClientActionButton(okBtn, true, eink);
+        okBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onOk.run();
+            }
+        });
+        row.addView(okBtn);
+        return row;
+    }
+
+    private void showThemedDialog(Dialog dialog, View card, boolean showKeyboard) {
+        dialog.setContentView(card);
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            if (showKeyboard) {
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            }
+        }
+        dialog.show();
+        if (win != null) {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            int targetW = Math.min(Math.round(dm.widthPixels * 0.9f), dp(380));
+            win.setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
     private void showPairCodeDialog() {
+        final boolean eink = isServerTab || isClientEinkTheme();
+        final Dialog dialog = createThemedDialog();
+        LinearLayout card = makeThemedDialogCard(eink);
+
+        TextView title = new TextView(this);
+        title.setText(tr("4자리 연결 코드 입력", "Enter 4-Digit Code"));
+        title.setTextColor(eink ? L_FG : D_FG);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(tr("리더기 화면에 표시된 숫자 4자리를 입력하세요.", "Enter the 4-digit code shown on your e-reader."));
+        sub.setTextColor(eink ? L_SUB : D_SUB);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setPadding(0, dp(4), 0, dp(14));
+        card.addView(sub);
+
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
         et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
         et.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         et.setGravity(Gravity.CENTER);
         et.setSingleLine(true);
         et.setHint("0000");
         et.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        et.setPadding(dp(12), dp(14), dp(12), dp(14));
+        styleThemedEditText(et, eink);
+        et.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(et);
 
         final AtomicBoolean submitted = new AtomicBoolean(false);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(tr("4자리 연결 코드 입력", "Enter 4-Digit Code"))
-                .setMessage(tr("리더기 화면에 표시된 숫자 4자리를 입력하세요.", "Enter the 4-digit code shown on your e-reader."))
-                .setView(et)
-                .setPositiveButton(tr("연결", "Connect"), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        String code = et.getText().toString().trim();
-                        if (code.matches("\\d{4}")) {
-                            if (submitted.compareAndSet(false, true)) {
-                                connectByPairCode(code);
-                            }
-                        } else {
-                            showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
+        final Runnable submitAction = new Runnable() {
+            @Override
+            public void run() {
+                String code = et.getText().toString().trim();
+                if (code.matches("\\d{4}")) {
+                    if (submitted.compareAndSet(false, true)) {
+                        if (dialog.isShowing()) {
+                            dialog.dismiss();
                         }
+                        connectByPairCode(code);
                     }
-                })
-                .setNegativeButton(tr("취소", "Cancel"), null)
-                .create();
+                } else {
+                    showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
+                }
+            }
+        };
 
         et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    String code = et.getText().toString().trim();
-                    if (code.matches("\\d{4}")) {
-                        if (submitted.compareAndSet(false, true)) {
-                            dialog.dismiss();
-                            connectByPairCode(code);
-                        }
-                    } else {
-                        showToast(tr("숫자 4자리를 입력하세요.", "Please enter 4 digits."));
-                    }
+                    submitAction.run();
                     return true;
                 }
                 return false;
@@ -1999,7 +2105,7 @@ public class MainActivity extends Activity {
             @Override
             public void afterTextChanged(Editable s) {
                 if (s == null) return;
-                String code = s.toString().trim();
+                final String code = s.toString().trim();
                 if (code.length() == 4 && code.matches("\\d{4}") && submitted.compareAndSet(false, true)) {
                     handler.post(new Runnable() {
                         @Override
@@ -2014,10 +2120,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        dialog.show();
+        card.addView(makeThemedDialogButtons(dialog, tr("취소", "Cancel"), tr("연결", "Connect"), eink, submitAction));
+        showThemedDialog(dialog, card, true);
         et.requestFocus();
     }
 
@@ -2383,30 +2487,73 @@ public class MainActivity extends Activity {
     }
 
     private void showManualUrlDialog() {
+        final boolean eink = isServerTab || isClientEinkTheme();
+        final Dialog dialog = createThemedDialog();
+        LinearLayout card = makeThemedDialogCard(eink);
+
+        TextView title = new TextView(this);
+        title.setText(tr("리모컨 주소 직접 입력", "Enter URL Manually"));
+        title.setTextColor(eink ? L_FG : D_FG);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(tr("리더기 화면에 표시된 http://... 주소를 입력하세요.", "Enter the http://... URL shown on the reader."));
+        sub.setTextColor(eink ? L_SUB : D_SUB);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setPadding(0, dp(4), 0, dp(14));
+        card.addView(sub);
+
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        et.setHint("http://192.168.x.x:8765/r/token");
+        et.setTypeface(Typeface.MONOSPACE);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setSingleLine(true);
+        et.setHint("http://192.168.0.58:8765/r/4829");
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        styleThemedEditText(et, eink);
         String prev = RemotePrefs.getLastClientUrl(this);
         if (!TextUtils.isEmpty(prev)) {
             et.setText(prev);
+            et.setSelection(prev.length());
         }
-        new AlertDialog.Builder(this)
-                .setTitle(tr("리모컨 주소 직접 입력", "Enter URL Manually"))
-                .setMessage(tr("리더기 화면에 표시된 http://... 주소를 입력하세요.", "Enter the http://... URL shown on the reader."))
-                .setView(et)
-                .setPositiveButton(tr("연결", "Connect"), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        String val = et.getText().toString().trim();
-                        if (parseAndSetTarget(val, "", true)) {
-                            syncClientStateAsync();
-                        } else {
-                            showToast(tr("올바른 InkRemote 주소(/r/토큰 포함)가 아닙니다.", "Invalid InkRemote URL (must include /r/token)."));
-                        }
+        et.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(et);
+
+        final Runnable submitAction = new Runnable() {
+            @Override
+            public void run() {
+                String val = et.getText().toString().trim();
+                if (parseAndSetTarget(val, "", true)) {
+                    if (dialog.isShowing()) {
+                        dialog.dismiss();
                     }
-                })
-                .setNegativeButton(tr("취소", "Cancel"), null)
-                .show();
+                    if (isSettingsOpen) {
+                        closeSettingsScreen();
+                    }
+                    syncClientStateAsync();
+                } else {
+                    showToast(tr("올바른 InkRemote 주소(/r/코드 포함)가 아닙니다.", "Invalid InkRemote URL (must include /r/code)."));
+                }
+            }
+        };
+
+        et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitAction.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        card.addView(makeThemedDialogButtons(dialog, tr("취소", "Cancel"), tr("연결", "Connect"), eink, submitAction));
+        showThemedDialog(dialog, card, true);
+        et.requestFocus();
     }
 
     private void syncClientStateAsync() {
@@ -2444,7 +2591,7 @@ public class MainActivity extends Activity {
             showToast(tr("먼저 [찾기]로 리더기를 연결하세요.", "Tap Find to connect a reader first."));
             return;
         }
-        if (vibrate) {
+        if (vibrate && RemotePrefs.isClientVibrate(this)) {
             Api26Helper.vibrateShort(this, 12L);
         }
         final String targetUrl = clientBaseOrigin + "/api/" + clientToken + pathAndQuery;

@@ -34,6 +34,7 @@ public final class RemotePrefs {
     private static final String KEY_AUTO_WIFI = "auto_wifi";
     private static final String KEY_IDLE_MIN = "idle_timeout_min";
     private static final String KEY_VOL_SWAP = "client_vol_swap";
+    private static final String KEY_CLIENT_VIBRATE = "client_vibrate";
     private static final String KEY_KEEP_SCREEN_CLIENT = "client_keep_screen";
     private static final String KEY_LAST_URL = "client_last_url";
     private static final String KEY_CLIENT_BT_MODE = "client_bt_mode";
@@ -149,6 +150,14 @@ public final class RemotePrefs {
 
     public static void setClientVolSwap(Context ctx, boolean swap) {
         prefs(ctx).edit().putBoolean(KEY_VOL_SWAP, swap).apply();
+    }
+
+    public static boolean isClientVibrate(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_CLIENT_VIBRATE, true);
+    }
+
+    public static void setClientVibrate(Context ctx, boolean vibrate) {
+        prefs(ctx).edit().putBoolean(KEY_CLIENT_VIBRATE, vibrate).apply();
     }
 
     public static boolean isClientKeepScreen(Context ctx) {
