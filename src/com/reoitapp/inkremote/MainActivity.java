@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
     private boolean serverModeSupported = true;
     private boolean isServerTab = true;
     private boolean isClientBt = false;
+    private boolean isSettingsOpen = false;
     private boolean receiverRegistered = false;
 
     // Top tab bar
@@ -109,6 +110,12 @@ public class MainActivity extends Activity {
     private Button settingsBtn;
     private View serverContainer;
     private View clientContainer;
+    private LinearLayout settingsContainer;
+    private Button settingsBackBtn;
+    private TextView settingsTitleView;
+    private View settingsDivider;
+    private ScrollView settingsScrollView;
+    private LinearLayout settingsContent;
 
     // Server views
     private TextView srvStatusView;
@@ -225,7 +232,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (!isServerTab) {
+        if (!isServerTab && !isSettingsOpen) {
             boolean ready = isClientBt ? btHidHelper.isConnected() : hasClientTarget();
             if (ready) {
                 int code = event.getKeyCode();
@@ -279,6 +286,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (isSettingsOpen) {
+            closeSettingsScreen();
+            return;
+        }
         if (isServerTab && RemoteServerService.isRunning()) {
             moveTaskToBack(true);
         } else {
@@ -383,7 +394,7 @@ public class MainActivity extends Activity {
         settingsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showSettingsDialog();
+                openSettingsScreen();
             }
         });
         modeBar.addView(settingsBtn);
@@ -391,11 +402,14 @@ public class MainActivity extends Activity {
 
         serverContainer = buildServerView();
         clientContainer = buildClientView();
+        settingsContainer = buildSettingsView();
+        settingsContainer.setVisibility(View.GONE);
 
         LinearLayout.LayoutParams fillLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         rootLayout.addView(serverContainer, fillLp);
         rootLayout.addView(clientContainer, fillLp);
+        rootLayout.addView(settingsContainer, fillLp);
 
         setContentView(rootLayout);
     }
@@ -552,7 +566,7 @@ public class MainActivity extends Activity {
         srvOptSummary.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showSettingsDialog();
+                openSettingsScreen();
             }
         });
         wrap.addView(srvOptSummary);
@@ -904,20 +918,6 @@ public class MainActivity extends Activity {
         return RemotePrefs.isClientEinkTheme(this);
     }
 
-    private String getClientThemeLabel() {
-        String theme = RemotePrefs.getClientTheme(this);
-        if (RemotePrefs.THEME_EINK.equals(theme)) {
-            return tr("E-Ink (흑백)", "E-Ink (Light)");
-        }
-        if (RemotePrefs.THEME_DARK.equals(theme)) {
-            return tr("다크 (OLED)", "Dark (OLED)");
-        }
-        boolean autoEink = RemotePrefs.detectDefaultIsServer();
-        return autoEink
-                ? tr("자동 (E-Ink)", "Auto (E-Ink)")
-                : tr("자동 (다크)", "Auto (Dark)");
-    }
-
     private void applyClientTheme() {
         boolean eink = isClientEinkTheme();
         rootLayout.setBackgroundColor(eink ? L_BG : D_BG);
@@ -1198,127 +1198,556 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showSettingsDialog() {
+    private interface IntCallback {
+        void onSelect(int index);
+    }
+
+    private LinearLayout buildSettingsView() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, 0, 0, dp(10));
+
+        settingsBackBtn = makeFlatButton(tr("‹ 뒤로", "‹ Back"), dp(76), dp(36), 13);
+        settingsBackBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeSettingsScreen();
+            }
+        });
+        header.addView(settingsBackBtn);
+
+        settingsTitleView = new TextView(this);
+        settingsTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        settingsTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.leftMargin = dp(10);
+        settingsTitleView.setLayoutParams(tLp);
+        header.addView(settingsTitleView);
+        wrap.addView(header);
+
+        settingsDivider = makeDivider(1, D_CARD_ALT, 0, dp(6));
+        wrap.addView(settingsDivider);
+
+        settingsScrollView = new ScrollView(this);
+        settingsScrollView.setVerticalScrollBarEnabled(false);
+        settingsScrollView.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        settingsContent = new LinearLayout(this);
+        settingsContent.setOrientation(LinearLayout.VERTICAL);
+        settingsContent.setPadding(0, dp(4), 0, dp(20));
+        settingsScrollView.addView(settingsContent);
+        wrap.addView(settingsScrollView);
+
+        return wrap;
+    }
+
+    private void openSettingsScreen() {
+        isSettingsOpen = true;
+        modeBar.setVisibility(View.GONE);
+        serverContainer.setVisibility(View.GONE);
+        clientContainer.setVisibility(View.GONE);
+        settingsContainer.setVisibility(View.VISIBLE);
+        renderSettingsScreen();
+        settingsScrollView.scrollTo(0, 0);
+    }
+
+    private void closeSettingsScreen() {
+        isSettingsOpen = false;
+        settingsContainer.setVisibility(View.GONE);
+        modeBar.setVisibility(View.VISIBLE);
+        applyModeVisibility();
+    }
+
+    private void renderSettingsScreen() {
+        final int prevY = settingsScrollView.getScrollY();
+        settingsContent.removeAllViews();
+
+        final boolean eink = isServerTab || isClientEinkTheme();
+        rootLayout.setBackgroundColor(eink ? L_BG : D_BG);
+        Api26Helper.applySystemBarAppearance(this, eink);
+
+        settingsBackBtn.setText(tr("‹ 뒤로", "‹ Back"));
+        if (eink) {
+            styleButton(settingsBackBtn, false, true);
+        } else {
+            styleDarkActionButton(settingsBackBtn, false);
+        }
+        settingsTitleView.setText(isServerTab
+                ? tr("리더기 설정", "Reader Settings")
+                : tr("리모컨 설정", "Remote Settings"));
+        settingsTitleView.setTextColor(eink ? L_FG : D_FG);
+        settingsDivider.setBackgroundColor(eink ? L_FG : D_CARD_ALT);
+
         if (isServerTab) {
             final boolean showLight = RemotePrefs.isShowLightControls(this);
             final boolean swap = RemotePrefs.isSwapKeys(this);
             final boolean autoWifi = RemotePrefs.isAutoWifi(this);
-            final int timeoutMin = RemotePrefs.getIdleTimeoutMin(this);
-            final boolean hasAcc = Build.VERSION.SDK_INT >= 24 && isAccessibilityServiceDeclared();
 
-            String eng = RemotePrefs.getEngine(this);
-            String engLabel = RemotePrefs.ENGINE_ACCESSIBILITY.equals(eng) ? tr("접근성", "Accessibility")
-                    : (RemotePrefs.ENGINE_ROOT.equals(eng) ? tr("루트(su)", "Root (su)") : tr("자동", "Auto"));
-
-            List<String> items = new ArrayList<String>();
-            items.add(tr("조명·색온도 버튼 표시: ", "Show Light Controls: ") + (showLight ? tr("켜짐", "ON") : tr("꺼짐", "OFF")));
-            items.add(tr("이전/다음 방향 반전: ", "Swap Prev/Next: ") + (swap ? tr("반전", "Swapped") : tr("기본", "Normal")));
-            items.add(tr("Wi-Fi 자동 켜기/끄기: ", "Auto Wi-Fi On/Off: ") + (autoWifi ? tr("켜짐", "ON") : tr("꺼짐", "OFF")));
-            items.add(tr("자동 종료 타이머: ", "Idle Timer: ") + (timeoutMin > 0 ? (timeoutMin + tr("분", "m")) : tr("끄기", "OFF")));
-            if (hasAcc) {
-                items.add(tr("입력 방식: ", "Input Mode: ") + engLabel);
-            }
-            final int langIdx = items.size();
-            items.add(tr("언어 / Language: ", "Language: ") + I18n.langDisplay(this));
-
-            new AlertDialog.Builder(this)
-                    .setTitle(tr("리더기 설정", "Reader Settings"))
-                    .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            LinearLayout ctrlCard = addSettingsSection(tr("리모컨 기능", "Remote Controls"), eink);
+            addToggleRow(ctrlCard,
+                    tr("조명·색온도 버튼 표시", "Show Light Controls"),
+                    tr("리모컨 화면에 밝기·색온도 조절 표시", "Show brightness & warmth buttons"),
+                    showLight, eink,
+                    new View.OnClickListener() {
                         @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            if (which == 0) {
-                                RemotePrefs.setShowLightControls(MainActivity.this, !showLight);
-                            } else if (which == 1) {
-                                RemotePrefs.setSwapKeys(MainActivity.this, !swap);
-                            } else if (which == 2) {
-                                RemotePrefs.setAutoWifi(MainActivity.this, !autoWifi);
-                            } else if (which == 3) {
-                                RemotePrefs.cycleIdleTimeoutMin(MainActivity.this);
-                            } else if (which == 4 && hasAcc) {
-                                String cur = RemotePrefs.getEngine(MainActivity.this);
-                                String next = RemotePrefs.ENGINE_AUTO.equals(cur)
-                                        ? RemotePrefs.ENGINE_ACCESSIBILITY
-                                        : (RemotePrefs.ENGINE_ACCESSIBILITY.equals(cur) ? RemotePrefs.ENGINE_ROOT : RemotePrefs.ENGINE_AUTO);
-                                RemotePrefs.setEngine(MainActivity.this, next);
-                            } else if (which == langIdx) {
-                                RemotePrefs.cycleLanguage(MainActivity.this);
-                                applyLanguageTexts();
-                                btHidHelper.refreshStatusText();
-                            }
+                        public void onClick(View v) {
+                            RemotePrefs.setShowLightControls(MainActivity.this, !showLight);
                             refreshServerUi();
-                            showSettingsDialog();
+                            renderSettingsScreen();
                         }
-                    })
-                    .setPositiveButton(tr("닫기", "Close"), null)
-                    .show();
+                    });
+            addToggleRow(ctrlCard,
+                    tr("이전/다음 방향 반전", "Swap Prev/Next"),
+                    tr("페이지 넘김 방향을 반대로 설정", "Reverse page turn direction"),
+                    swap, eink,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            RemotePrefs.setSwapKeys(MainActivity.this, !swap);
+                            refreshServerUi();
+                            renderSettingsScreen();
+                        }
+                    });
+            addToggleRow(ctrlCard,
+                    tr("Wi-Fi 자동 켜기/끄기", "Auto Wi-Fi On/Off"),
+                    tr("서버 시작·종료 시 Wi-Fi 자동 전환", "Toggle Wi-Fi with server state"),
+                    autoWifi, eink,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            RemotePrefs.setAutoWifi(MainActivity.this, !autoWifi);
+                            refreshServerUi();
+                            renderSettingsScreen();
+                        }
+                    });
+
+            final int[] timerValues = {0, 15, 30, 60};
+            String[] timerLabels = {tr("끄기", "OFF"), tr("15분", "15m"), tr("30분", "30m"), tr("60분", "60m")};
+            int curTimer = RemotePrefs.getIdleTimeoutMin(this);
+            int timerIdx = 2;
+            for (int i = 0; i < timerValues.length; i++) {
+                if (timerValues[i] == curTimer) {
+                    timerIdx = i;
+                    break;
+                }
+            }
+            LinearLayout timerCard = addSettingsSection(tr("자동 종료 타이머", "Idle Timer"), eink);
+            addSegmentRow(timerCard,
+                    tr("무조작 시 서버 자동 종료", "Auto-stop when idle"),
+                    null, timerLabels, timerIdx, eink,
+                    new IntCallback() {
+                        @Override
+                        public void onSelect(int index) {
+                            RemotePrefs.setIdleTimeoutMin(MainActivity.this, timerValues[index]);
+                            refreshServerUi();
+                            renderSettingsScreen();
+                        }
+                    });
+
+            LinearLayout sysCard = addSettingsSection(tr("입력 및 언어", "Input & Language"), eink);
+            if (Build.VERSION.SDK_INT >= 24 && isAccessibilityServiceDeclared()) {
+                final String[] engValues = {
+                        RemotePrefs.ENGINE_AUTO,
+                        RemotePrefs.ENGINE_ACCESSIBILITY,
+                        RemotePrefs.ENGINE_ROOT
+                };
+                String[] engLabels = {tr("자동", "Auto"), tr("접근성", "Access"), tr("루트(su)", "Root")};
+                String curEng = RemotePrefs.getEngine(this);
+                int engIdx = 0;
+                for (int i = 0; i < engValues.length; i++) {
+                    if (engValues[i].equals(curEng)) {
+                        engIdx = i;
+                        break;
+                    }
+                }
+                addSegmentRow(sysCard,
+                        tr("입력 방식", "Input Mode"),
+                        null, engLabels, engIdx, eink,
+                        new IntCallback() {
+                            @Override
+                            public void onSelect(int index) {
+                                RemotePrefs.setEngine(MainActivity.this, engValues[index]);
+                                refreshServerUi();
+                                renderSettingsScreen();
+                            }
+                        });
+            }
+            addLanguageSegmentRow(sysCard, eink);
         } else {
             final boolean vSwap = RemotePrefs.isClientVolSwap(this);
             final boolean keep = RemotePrefs.isClientKeepScreen(this);
-            final int preset = RemotePrefs.getBtKeyPreset(this);
 
-            List<String> items = new ArrayList<String>();
-            final int volSwapIdx = 0;
-            items.add(tr("볼륨·페이지키 방향: ", "Volume / Page Keys: ") + (vSwap ? tr("반전 (상=다음)", "Swapped (Up=Next)") : tr("기본 (하=다음)", "Normal (Down=Next)")));
-            final int keepIdx = 1;
-            items.add(tr("화면 켜짐 유지: ", "Keep Screen On: ") + (keep ? tr("켜짐", "ON") : tr("꺼짐", "OFF")));
-            final int themeIdx = 2;
-            items.add(tr("리모컨 화면 테마: ", "Remote Theme: ") + getClientThemeLabel());
-            final int btChangeIdx = isClientBt ? items.size() : -1;
-            final int btPresetIdx = isClientBt ? items.size() + 1 : -1;
-            final int btDiscoverIdx = isClientBt ? items.size() + 2 : -1;
-            final int btSettingsIdx = isClientBt ? items.size() + 3 : -1;
-            final int manualUrlIdx = isClientBt ? -1 : items.size();
-            if (isClientBt) {
-                items.add(tr("기기 변경", "Change Device"));
-                items.add(tr("전송 키: ", "Key Preset: ") + Api28BtHidHelper.getPresetLabel(this, preset));
-                items.add(tr("다른 기기에서 검색 허용", "Make Discoverable"));
-                items.add(tr("폰 블루투스 설정 열기", "Open Bluetooth Settings"));
-            } else {
-                items.add(tr("리더기 주소 직접 입력", "Enter URL Manually"));
-            }
-            final int langIdx = items.size();
-            items.add(tr("언어 / Language: ", "Language: ") + I18n.langDisplay(this));
-
-            new AlertDialog.Builder(this)
-                    .setTitle(tr("리모컨 설정", "Remote Settings"))
-                    .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            LinearLayout ctrlCard = addSettingsSection(tr("조작", "Controls"), eink);
+            addToggleRow(ctrlCard,
+                    tr("볼륨·페이지키 방향 반전", "Swap Volume / Page Keys"),
+                    vSwap ? tr("현재: 상/이전키 = 다음 페이지", "Now: Up/Prev = Next page")
+                            : tr("현재: 하/다음키 = 다음 페이지", "Now: Down/Next = Next page"),
+                    vSwap, eink,
+                    new View.OnClickListener() {
                         @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            if (which == volSwapIdx) {
-                                RemotePrefs.setClientVolSwap(MainActivity.this, !vSwap);
-                                showSettingsDialog();
-                            } else if (which == keepIdx) {
-                                RemotePrefs.setClientKeepScreen(MainActivity.this, !keep);
-                                applyClientScreenFlag();
-                                showSettingsDialog();
-                            } else if (which == themeIdx) {
-                                RemotePrefs.cycleClientTheme(MainActivity.this);
-                                applyClientTheme();
-                                refreshClientSubModeUi();
-                                showSettingsDialog();
-                            } else if (which == langIdx) {
-                                RemotePrefs.cycleLanguage(MainActivity.this);
-                                applyLanguageTexts();
-                                btHidHelper.refreshStatusText();
-                                applyClientTheme();
-                                refreshClientSubModeUi();
-                                showSettingsDialog();
-                            } else if (which == btChangeIdx) {
+                        public void onClick(View v) {
+                            RemotePrefs.setClientVolSwap(MainActivity.this, !vSwap);
+                            renderSettingsScreen();
+                        }
+                    });
+            addToggleRow(ctrlCard,
+                    tr("화면 켜짐 유지", "Keep Screen On"),
+                    tr("리모컨 사용 중 화면이 꺼지지 않도록 유지", "Prevent screen timeout while using remote"),
+                    keep, eink,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            RemotePrefs.setClientKeepScreen(MainActivity.this, !keep);
+                            applyClientScreenFlag();
+                            renderSettingsScreen();
+                        }
+                    });
+
+            LinearLayout dispCard = addSettingsSection(tr("화면 및 언어", "Display & Language"), eink);
+            final String[] themeValues = {
+                    RemotePrefs.THEME_AUTO,
+                    RemotePrefs.THEME_DARK,
+                    RemotePrefs.THEME_EINK
+            };
+            String[] themeLabels = {tr("자동", "Auto"), tr("다크", "Dark"), "E-Ink"};
+            String curTheme = RemotePrefs.getClientTheme(this);
+            int themeIdx = 0;
+            for (int i = 0; i < themeValues.length; i++) {
+                if (themeValues[i].equals(curTheme)) {
+                    themeIdx = i;
+                    break;
+                }
+            }
+            String themeSub = RemotePrefs.THEME_AUTO.equals(curTheme)
+                    ? (RemotePrefs.detectDefaultIsServer()
+                            ? tr("현재 기기: E-Ink 자동 적용", "Detected: E-Ink theme applied")
+                            : tr("현재 기기: 다크 자동 적용", "Detected: Dark theme applied"))
+                    : null;
+            addSegmentRow(dispCard,
+                    tr("화면 테마", "Remote Theme"),
+                    themeSub, themeLabels, themeIdx, eink,
+                    new IntCallback() {
+                        @Override
+                        public void onSelect(int index) {
+                            RemotePrefs.setClientTheme(MainActivity.this, themeValues[index]);
+                            renderSettingsScreen();
+                        }
+                    });
+            addLanguageSegmentRow(dispCard, eink);
+
+            if (isClientBt) {
+                LinearLayout btCard = addSettingsSection(tr("블루투스 연결", "Bluetooth"), eink);
+                String[] presetLabels = {"PgUp/Dn", "← / →", tr("볼륨", "Vol"), "↑ / ↓"};
+                int curPreset = RemotePrefs.getBtKeyPreset(this);
+                addSegmentRow(btCard,
+                        tr("전송 키", "Key Preset"),
+                        Api28BtHidHelper.getPresetLabel(this, curPreset),
+                        presetLabels, curPreset, eink,
+                        new IntCallback() {
+                            @Override
+                            public void onSelect(int index) {
+                                RemotePrefs.setBtKeyPreset(MainActivity.this, index);
+                                renderSettingsScreen();
+                            }
+                        });
+                addActionRow(btCard,
+                        tr("기기 변경", "Change Device"),
+                        tr("페어링된 리더기 선택 또는 재연결", "Pick or switch paired reader"),
+                        eink,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
                                 showBtDevicePicker();
-                            } else if (which == btPresetIdx) {
-                                RemotePrefs.cycleBtKeyPreset(MainActivity.this);
-                                showSettingsDialog();
-                            } else if (which == btDiscoverIdx) {
+                            }
+                        });
+                addActionRow(btCard,
+                        tr("다른 기기에서 검색 허용", "Make Discoverable"),
+                        tr("120초 동안 리더기에서 검색 가능", "Visible to readers for 120s"),
+                        eink,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
                                 onBtDiscoverableClick();
-                            } else if (which == btSettingsIdx) {
+                            }
+                        });
+                addActionRow(btCard,
+                        tr("폰 블루투스 설정 열기", "Open Bluetooth Settings"),
+                        null,
+                        eink,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
                                 openPhoneBtSettings();
-                            } else if (which == manualUrlIdx) {
+                            }
+                        });
+            } else {
+                LinearLayout wifiCard = addSettingsSection(tr("Wi-Fi 연결", "Wi-Fi"), eink);
+                addActionRow(wifiCard,
+                        tr("리더기 주소 직접 입력", "Enter URL Manually"),
+                        tr("IP·포트 주소로 수동 연결", "Connect using IP and port URL"),
+                        eink,
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
                                 showManualUrlDialog();
                             }
-                        }
-                    })
-                    .setPositiveButton(tr("닫기", "Close"), null)
-                    .show();
+                        });
+            }
+        }
+
+        TextView verView = new TextView(this);
+        verView.setText(getVersionLabel());
+        verView.setTextColor(eink ? L_MUTED : D_SUB);
+        verView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        verView.setGravity(Gravity.CENTER);
+        verView.setPadding(0, dp(18), 0, dp(6));
+        settingsContent.addView(verView);
+
+        settingsScrollView.post(new Runnable() {
+            @Override
+            public void run() {
+                settingsScrollView.scrollTo(0, prevY);
+            }
+        });
+    }
+
+    private void addLanguageSegmentRow(LinearLayout card, boolean eink) {
+        final String[] langValues = {RemotePrefs.LANG_AUTO, RemotePrefs.LANG_KO, RemotePrefs.LANG_EN};
+        String[] langLabels = {tr("자동", "Auto"), "한국어", "English"};
+        String curLang = RemotePrefs.getLanguage(this);
+        int langIdx = 0;
+        for (int i = 0; i < langValues.length; i++) {
+            if (langValues[i].equals(curLang)) {
+                langIdx = i;
+                break;
+            }
+        }
+        addSegmentRow(card,
+                tr("언어 / Language", "Language"),
+                null, langLabels, langIdx, eink,
+                new IntCallback() {
+                    @Override
+                    public void onSelect(int index) {
+                        RemotePrefs.setLanguage(MainActivity.this, langValues[index]);
+                        applyLanguageTexts();
+                        btHidHelper.refreshStatusText();
+                        renderSettingsScreen();
+                    }
+                });
+    }
+
+    private LinearLayout addSettingsSection(String title, boolean eink) {
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextColor(eink ? L_SUB : D_SUB);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lLp.topMargin = dp(12);
+        lLp.bottomMargin = dp(6);
+        lLp.leftMargin = dp(4);
+        label.setLayoutParams(lLp);
+        settingsContent.addView(label);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(eink ? makeBox(L_BG, L_FG, 2, 12) : makeFlatDarkBox(D_CARD, 14));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        settingsContent.addView(card);
+        return card;
+    }
+
+    private void addSettingsDividerIfNeeded(LinearLayout card, boolean eink) {
+        if (card.getChildCount() > 0) {
+            View div = new View(this);
+            div.setBackgroundColor(eink ? Color.parseColor("#DDDDDD") : Color.parseColor("#222222"));
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+            dLp.leftMargin = dp(14);
+            dLp.rightMargin = dp(14);
+            div.setLayoutParams(dLp);
+            card.addView(div);
+        }
+    }
+
+    private void addToggleRow(LinearLayout card, String title, String sub,
+                              boolean checked, boolean eink, View.OnClickListener onClick) {
+        addSettingsDividerIfNeeded(card, eink);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        row.setClickable(true);
+        row.setOnClickListener(onClick);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.rightMargin = dp(10);
+        col.setLayoutParams(cLp);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(eink ? L_FG : D_FG);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(tvTitle);
+
+        if (!TextUtils.isEmpty(sub)) {
+            TextView tvSub = new TextView(this);
+            tvSub.setText(sub);
+            tvSub.setTextColor(eink ? L_SUB : D_SUB);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSub.setPadding(0, dp(2), 0, 0);
+            col.addView(tvSub);
+        }
+        row.addView(col);
+
+        TextView pill = new TextView(this);
+        pill.setText(checked ? "ON" : "OFF");
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setGravity(Gravity.CENTER);
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(28)));
+        if (eink) {
+            if (checked) {
+                pill.setBackground(makeBox(L_FG, L_FG, 1, 14));
+                pill.setTextColor(L_BG);
+            } else {
+                pill.setBackground(makeBox(L_BG, L_FG, 1, 14));
+                pill.setTextColor(L_FG);
+            }
+        } else {
+            if (checked) {
+                pill.setBackground(makeFlatDarkBox(D_BTN_LIGHT, 14));
+                pill.setTextColor(D_BG);
+            } else {
+                pill.setBackground(makeFlatDarkBox(D_CARD_ALT, 14));
+                pill.setTextColor(D_SUB);
+            }
+        }
+        row.addView(pill);
+        card.addView(row);
+    }
+
+    private void addSegmentRow(LinearLayout card, String title, String sub,
+                               String[] labels, int selectedIdx, boolean eink, final IntCallback onSelect) {
+        addSettingsDividerIfNeeded(card, eink);
+
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(dp(14), dp(12), dp(14), dp(13));
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(eink ? L_FG : D_FG);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        block.addView(tvTitle);
+
+        if (!TextUtils.isEmpty(sub)) {
+            TextView tvSub = new TextView(this);
+            tvSub.setText(sub);
+            tvSub.setTextColor(eink ? L_SUB : D_SUB);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSub.setPadding(0, dp(2), 0, 0);
+            block.addView(tvSub);
+        }
+
+        LinearLayout segBar = new LinearLayout(this);
+        segBar.setOrientation(LinearLayout.HORIZONTAL);
+        segBar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        segBar.setBackground(eink ? makeBox(L_SOFT, L_FG, 1, 10) : makeFlatDarkBox(D_BG, 10));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(36));
+        sbLp.topMargin = dp(8);
+        segBar.setLayoutParams(sbLp);
+
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = (i == selectedIdx);
+            Button b = makeFlatButton(labels[i], 0, LinearLayout.LayoutParams.MATCH_PARENT, 12);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            if (i < labels.length - 1) {
+                bLp.rightMargin = dp(3);
+            }
+            b.setLayoutParams(bLp);
+            styleClientSegmentButton(b, sel, eink);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (onSelect != null) {
+                        onSelect.onSelect(idx);
+                    }
+                }
+            });
+            segBar.addView(b);
+        }
+        block.addView(segBar);
+        card.addView(block);
+    }
+
+    private void addActionRow(LinearLayout card, String title, String sub,
+                              boolean eink, View.OnClickListener onClick) {
+        addSettingsDividerIfNeeded(card, eink);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        row.setClickable(true);
+        row.setOnClickListener(onClick);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.rightMargin = dp(8);
+        col.setLayoutParams(cLp);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(eink ? L_FG : D_FG);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(tvTitle);
+
+        if (!TextUtils.isEmpty(sub)) {
+            TextView tvSub = new TextView(this);
+            tvSub.setText(sub);
+            tvSub.setTextColor(eink ? L_SUB : D_SUB);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSub.setPadding(0, dp(2), 0, 0);
+            col.addView(tvSub);
+        }
+        row.addView(col);
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextColor(eink ? L_SUB : D_SUB);
+        arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        row.addView(arrow);
+
+        card.addView(row);
+    }
+
+    private String getVersionLabel() {
+        try {
+            String ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return "InkRemote v" + (ver != null ? ver : "");
+        } catch (Throwable ignored) {
+            return "InkRemote";
         }
     }
 

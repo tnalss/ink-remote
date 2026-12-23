@@ -36,7 +36,10 @@ Closed testing is underway ahead of the public Google Play release (12 testers Ã
 
 ---
 
-## Highlights (v1.3.1)
+## Highlights (v1.3.2)
+
+- **Themed In-App Settings Screen**: Replaced legacy popup dialogs with a dedicated, flicker-free full-screen settings view featuring section cards, `ON / OFF` pill toggles, and segmented controls that seamlessly match your active Dark (OLED) or E-Ink (Light) theme.
+- **Improved Auto Theme Detection**: Fixed an issue where Samsung Galaxy and other smartphones could be mistakenly detected as E-Ink devices in Auto theme mode, and refined Bluetooth device sorting hints.
 
 - **E-Ink High-Contrast Remote Theme (`Auto` / `E-Ink` / `Dark`) & Page-Key Support**: Remote mode now automatically switches to a crisp white-background, black-border E-Ink theme on detected e-readers (Onyx Boox, Palma, Hisense, InkPalm, Moaan, Hanvon, Supernote, RIDI, Crema, Meebook, Bigme, Kobo, etc.) and can be toggled manually in **Settings â†’ Remote Theme**. Physical **`PageUp / PageDown`** keys now turn pages alongside volume keys, and the web remote footer includes a **`Theme`** toggle (saved in `localStorage`).
 

@@ -132,6 +132,10 @@ public final class RemotePrefs {
         return prefs(ctx).getInt(KEY_IDLE_MIN, 30);
     }
 
+    public static void setIdleTimeoutMin(Context ctx, int min) {
+        prefs(ctx).edit().putInt(KEY_IDLE_MIN, min).apply();
+    }
+
     public static int cycleIdleTimeoutMin(Context ctx) {
         int cur = getIdleTimeoutMin(ctx);
         int next = (cur == 15) ? 30 : (cur == 30) ? 60 : (cur == 60) ? 0 : 15;
@@ -177,6 +181,10 @@ public final class RemotePrefs {
 
     public static int getBtKeyPreset(Context ctx) {
         return prefs(ctx).getInt(KEY_BT_KEY_PRESET, 0);
+    }
+
+    public static void setBtKeyPreset(Context ctx, int preset) {
+        prefs(ctx).edit().putInt(KEY_BT_KEY_PRESET, preset).apply();
     }
 
     public static int cycleBtKeyPreset(Context ctx) {
