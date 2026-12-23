@@ -20,10 +20,15 @@ public final class RemotePrefs {
     public static final String LANG_KO = "ko";
     public static final String LANG_EN = "en";
 
+    public static final String THEME_AUTO = "auto";
+    public static final String THEME_DARK = "dark";
+    public static final String THEME_EINK = "eink";
+
     private static final String PREFS_NAME = "inkremote_prefs";
     private static final String KEY_MODE = "app_mode";
     private static final String KEY_ENGINE = "page_engine";
     private static final String KEY_LANG = "app_lang";
+    private static final String KEY_CLIENT_THEME = "client_theme";
     private static final String KEY_SHOW_LIGHT = "show_light_controls";
     private static final String KEY_SWAP_KEYS = "swap_keys";
     private static final String KEY_AUTO_WIFI = "auto_wifi";
@@ -53,7 +58,8 @@ public final class RemotePrefs {
                 .toUpperCase(Locale.US);
         String[] ereaderHints = {
                 "RIDI", "PAPER_PRO", "E70Q10", "BOOX", "ONYX", "CREMA", "MEEBOOK",
-                "BIGME", "KOBO", "NOOK", "LIKEBOOK", "BOYUE", "POCKETBOOK", "SAM", "EINK"
+                "BIGME", "KOBO", "NOOK", "LIKEBOOK", "BOYUE", "POCKETBOOK", "SAM", "EINK",
+                "PALMA", "HISENSE", "INKPALM", "MOAAN", "HANVON", "SUPERNOTE", "VIWOODS", "DASUNG"
         };
         for (String h : ereaderHints) {
             if (sig.contains(h)) {
@@ -212,5 +218,27 @@ public final class RemotePrefs {
         if (LANG_KO.equals(lang)) return true;
         if (LANG_EN.equals(lang)) return false;
         return "ko".equalsIgnoreCase(Locale.getDefault().getLanguage());
+    }
+
+    public static String getClientTheme(Context ctx) {
+        return prefs(ctx).getString(KEY_CLIENT_THEME, THEME_AUTO);
+    }
+
+    public static void setClientTheme(Context ctx, String theme) {
+        prefs(ctx).edit().putString(KEY_CLIENT_THEME, theme != null ? theme : THEME_AUTO).apply();
+    }
+
+    public static String cycleClientTheme(Context ctx) {
+        String cur = getClientTheme(ctx);
+        String next = THEME_AUTO.equals(cur) ? THEME_EINK : (THEME_EINK.equals(cur) ? THEME_DARK : THEME_AUTO);
+        setClientTheme(ctx, next);
+        return next;
+    }
+
+    public static boolean isClientEinkTheme(Context ctx) {
+        String theme = getClientTheme(ctx);
+        if (THEME_EINK.equals(theme)) return true;
+        if (THEME_DARK.equals(theme)) return false;
+        return detectDefaultIsServer();
     }
 }

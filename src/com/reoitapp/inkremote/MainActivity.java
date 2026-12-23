@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
 
     // Client views & state
     private LinearLayout cliSubBar;
+    private LinearLayout cliTopCard;
     private Button subWifiBtn;
     private Button subBtBtn;
     private TextView cliTargetView;
@@ -146,6 +147,7 @@ public class MainActivity extends Activity {
     private TextView cliColorLabel;
     private Button cliCoolBtn;
     private Button cliWarmBtn;
+    private final List<Button> cliLightBtns = new ArrayList<Button>();
 
     private String clientBaseOrigin = ""; // e.g. http://192.168.0.58:8765
     private String clientToken = "";
@@ -227,9 +229,10 @@ public class MainActivity extends Activity {
             boolean ready = isClientBt ? btHidHelper.isConnected() : hasClientTarget();
             if (ready) {
                 int code = event.getKeyCode();
-                if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) {
+                if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP
+                        || code == KeyEvent.KEYCODE_PAGE_DOWN || code == KeyEvent.KEYCODE_PAGE_UP) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                        boolean next = (code == KeyEvent.KEYCODE_VOLUME_DOWN);
+                        boolean next = (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN);
                         if (RemotePrefs.isClientVolSwap(this)) {
                             next = !next;
                         }
@@ -627,15 +630,15 @@ public class MainActivity extends Activity {
         wrap.addView(cliSubBar);
 
         // 상단 연결 상태 바 (기기명 + 상태 1줄 + 버튼 1개)
-        LinearLayout topCard = new LinearLayout(this);
-        topCard.setOrientation(LinearLayout.HORIZONTAL);
-        topCard.setGravity(Gravity.CENTER_VERTICAL);
-        topCard.setPadding(dp(14), dp(12), dp(12), dp(12));
-        topCard.setBackground(makeFlatDarkBox(D_CARD, 14));
+        cliTopCard = new LinearLayout(this);
+        cliTopCard.setOrientation(LinearLayout.HORIZONTAL);
+        cliTopCard.setGravity(Gravity.CENTER_VERTICAL);
+        cliTopCard.setPadding(dp(14), dp(12), dp(12), dp(12));
+        cliTopCard.setBackground(makeFlatDarkBox(D_CARD, 14));
         LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         topLp.bottomMargin = dp(10);
-        topCard.setLayoutParams(topLp);
+        cliTopCard.setLayoutParams(topLp);
 
         LinearLayout infoCol = new LinearLayout(this);
         infoCol.setOrientation(LinearLayout.VERTICAL);
@@ -668,7 +671,7 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        topCard.addView(infoCol);
+        cliTopCard.addView(infoCol);
 
         cliCodeBtn = makeFlatButton("코드", dp(62), dp(36), 13);
         LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(dp(62), dp(36));
@@ -680,7 +683,7 @@ public class MainActivity extends Activity {
                 showPairCodeDialog();
             }
         });
-        topCard.addView(cliCodeBtn);
+        cliTopCard.addView(cliCodeBtn);
 
         cliScanBtn = makeFlatButton("찾기", dp(64), dp(36), 13);
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(dp(64), dp(36));
@@ -696,8 +699,8 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        topCard.addView(cliScanBtn);
-        wrap.addView(topCard);
+        cliTopCard.addView(cliScanBtn);
+        wrap.addView(cliTopCard);
 
         // 중앙 대형 터치 패드 (이전 + 다음)
         LinearLayout padArea = new LinearLayout(this);
@@ -863,12 +866,8 @@ public class MainActivity extends Activity {
             styleButton(settingsBtn, false, true);
             refreshServerUi();
         } else {
-            rootLayout.setBackgroundColor(D_BG);
-            Api26Helper.applySystemBarAppearance(this, false);
             applyClientScreenFlag();
-            styleDarkPillButton(tabServerBtn, false);
-            styleDarkPillButton(tabClientBtn, true);
-            styleDarkTextButton(settingsBtn);
+            applyClientTheme();
             refreshClientSubModeUi();
             if (isClientBt) {
                 if (Api28BtHidHelper.isSupported() && Api28BtHidHelper.hasBtPermissions(this)) {
@@ -901,26 +900,85 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isClientEinkTheme() {
+        return RemotePrefs.isClientEinkTheme(this);
+    }
+
+    private String getClientThemeLabel() {
+        String theme = RemotePrefs.getClientTheme(this);
+        if (RemotePrefs.THEME_EINK.equals(theme)) {
+            return tr("E-Ink (흑백)", "E-Ink (Light)");
+        }
+        if (RemotePrefs.THEME_DARK.equals(theme)) {
+            return tr("다크 (OLED)", "Dark (OLED)");
+        }
+        boolean autoEink = RemotePrefs.detectDefaultIsServer();
+        return autoEink
+                ? tr("자동 (E-Ink)", "Auto (E-Ink)")
+                : tr("자동 (다크)", "Auto (Dark)");
+    }
+
+    private void applyClientTheme() {
+        boolean eink = isClientEinkTheme();
+        rootLayout.setBackgroundColor(eink ? L_BG : D_BG);
+        Api26Helper.applySystemBarAppearance(this, eink);
+        remoteOnlyTitleView.setTextColor(eink ? L_FG : D_FG);
+        if (eink) {
+            styleButton(tabServerBtn, false, true);
+            styleButton(tabClientBtn, true, true);
+            styleButton(settingsBtn, false, true);
+            cliSubBar.setBackground(makeBox(L_BG, L_FG, 2, 10));
+            cliTopCard.setBackground(makeBox(L_BG, L_FG, 2, 12));
+            cliTargetView.setTextColor(L_FG);
+            cliStatusView.setTextColor(L_SUB);
+            cliLightBar.setBackground(makeBox(L_BG, L_FG, 2, 12));
+            cliBrightLabel.setTextColor(L_FG);
+            cliColorLabel.setTextColor(L_FG);
+            for (Button b : cliLightBtns) {
+                b.setBackground(makeBox(L_BG, L_FG, 1, 8));
+                b.setTextColor(L_FG);
+            }
+        } else {
+            styleDarkPillButton(tabServerBtn, false);
+            styleDarkPillButton(tabClientBtn, true);
+            styleDarkTextButton(settingsBtn);
+            cliSubBar.setBackground(makeFlatDarkBox(D_CARD, 10));
+            cliTopCard.setBackground(makeFlatDarkBox(D_CARD, 14));
+            cliTargetView.setTextColor(D_FG);
+            cliStatusView.setTextColor(D_SUB);
+            cliLightBar.setBackground(makeFlatDarkBox(D_CARD, 12));
+            cliBrightLabel.setTextColor(D_FG);
+            cliColorLabel.setTextColor(D_FG);
+            for (Button b : cliLightBtns) {
+                b.setBackground(makeFlatDarkBox(D_CARD_ALT, 8));
+                b.setTextColor(D_FG);
+            }
+        }
+        styleClientPadButton(cliPrevBtn, false, eink);
+        styleClientPadButton(cliNextBtn, true, eink);
+    }
+
     private void refreshClientSubModeUi() {
-        styleDarkSegmentButton(subWifiBtn, !isClientBt);
-        styleDarkSegmentButton(subBtBtn, isClientBt);
+        boolean eink = isClientEinkTheme();
+        styleClientSegmentButton(subWifiBtn, !isClientBt, eink);
+        styleClientSegmentButton(subBtBtn, isClientBt, eink);
 
         if (isClientBt) {
             cliCodeBtn.setVisibility(View.GONE);
             cliLightBar.setVisibility(View.GONE);
             if (!Api28BtHidHelper.isSupported()) {
                 cliScanBtn.setText(tr("미지원", "N/A"));
-                styleDarkActionButton(cliScanBtn, false);
+                styleClientActionButton(cliScanBtn, false, eink);
                 cliTargetView.setText(tr("블루투스 리모컨 미지원", "Bluetooth Remote Unavailable"));
                 cliStatusView.setText(tr("Android 9 이상 폰에서 사용 가능합니다", "Requires Android 9 or higher"));
             } else if (!Api28BtHidHelper.hasBtPermissions(this)) {
                 cliScanBtn.setText(tr("권한", "Allow"));
-                styleDarkActionButton(cliScanBtn, true);
+                styleClientActionButton(cliScanBtn, true, eink);
                 cliTargetView.setText(tr("권한 필요", "Permission Required"));
                 cliStatusView.setText(tr("[권한]을 눌러 블루투스를 허용하세요", "Tap Allow to grant Bluetooth access"));
             } else {
                 cliScanBtn.setText(btConnected ? tr("해제", "Unlink") : tr("연결", "Connect"));
-                styleDarkActionButton(cliScanBtn, !btConnected);
+                styleClientActionButton(cliScanBtn, !btConnected, eink);
                 if (btConnected && !TextUtils.isEmpty(btDeviceName)) {
                     cliTargetView.setText(btDeviceName);
                     cliStatusView.setText(btStatusText);
@@ -957,9 +1015,9 @@ public class MainActivity extends Activity {
         } else {
             cliCodeBtn.setVisibility(View.VISIBLE);
             cliCodeBtn.setText(tr("코드", "Code"));
-            styleDarkActionButton(cliCodeBtn, !hasClientTarget());
+            styleClientActionButton(cliCodeBtn, !hasClientTarget(), eink);
             cliScanBtn.setText(tr("찾기", "Find"));
-            styleDarkActionButton(cliScanBtn, false);
+            styleClientActionButton(cliScanBtn, false, eink);
             if (hasClientTarget()) {
                 String host = clientBaseOrigin.replace("http://", "");
                 cliTargetView.setText(!TextUtils.isEmpty(clientModelName) ? clientModelName : host);
@@ -1199,8 +1257,17 @@ public class MainActivity extends Activity {
             final int preset = RemotePrefs.getBtKeyPreset(this);
 
             List<String> items = new ArrayList<String>();
-            items.add(tr("볼륨키 방향: ", "Volume Keys: ") + (vSwap ? tr("반전 (상=다음)", "Swapped (Up=Next)") : tr("기본 (하=다음)", "Normal (Down=Next)")));
+            final int volSwapIdx = 0;
+            items.add(tr("볼륨·페이지키 방향: ", "Volume / Page Keys: ") + (vSwap ? tr("반전 (상=다음)", "Swapped (Up=Next)") : tr("기본 (하=다음)", "Normal (Down=Next)")));
+            final int keepIdx = 1;
             items.add(tr("화면 켜짐 유지: ", "Keep Screen On: ") + (keep ? tr("켜짐", "ON") : tr("꺼짐", "OFF")));
+            final int themeIdx = 2;
+            items.add(tr("리모컨 화면 테마: ", "Remote Theme: ") + getClientThemeLabel());
+            final int btChangeIdx = isClientBt ? items.size() : -1;
+            final int btPresetIdx = isClientBt ? items.size() + 1 : -1;
+            final int btDiscoverIdx = isClientBt ? items.size() + 2 : -1;
+            final int btSettingsIdx = isClientBt ? items.size() + 3 : -1;
+            final int manualUrlIdx = isClientBt ? -1 : items.size();
             if (isClientBt) {
                 items.add(tr("기기 변경", "Change Device"));
                 items.add(tr("전송 키: ", "Key Preset: ") + Api28BtHidHelper.getPresetLabel(this, preset));
@@ -1217,31 +1284,35 @@ public class MainActivity extends Activity {
                     .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            if (which == 0) {
+                            if (which == volSwapIdx) {
                                 RemotePrefs.setClientVolSwap(MainActivity.this, !vSwap);
                                 showSettingsDialog();
-                            } else if (which == 1) {
+                            } else if (which == keepIdx) {
                                 RemotePrefs.setClientKeepScreen(MainActivity.this, !keep);
                                 applyClientScreenFlag();
+                                showSettingsDialog();
+                            } else if (which == themeIdx) {
+                                RemotePrefs.cycleClientTheme(MainActivity.this);
+                                applyClientTheme();
+                                refreshClientSubModeUi();
                                 showSettingsDialog();
                             } else if (which == langIdx) {
                                 RemotePrefs.cycleLanguage(MainActivity.this);
                                 applyLanguageTexts();
                                 btHidHelper.refreshStatusText();
+                                applyClientTheme();
                                 refreshClientSubModeUi();
                                 showSettingsDialog();
-                            } else if (isClientBt) {
-                                if (which == 2) {
-                                    showBtDevicePicker();
-                                } else if (which == 3) {
-                                    RemotePrefs.cycleBtKeyPreset(MainActivity.this);
-                                    showSettingsDialog();
-                                } else if (which == 4) {
-                                    onBtDiscoverableClick();
-                                } else if (which == 5) {
-                                    openPhoneBtSettings();
-                                }
-                            } else if (which == 2) {
+                            } else if (which == btChangeIdx) {
+                                showBtDevicePicker();
+                            } else if (which == btPresetIdx) {
+                                RemotePrefs.cycleBtKeyPreset(MainActivity.this);
+                                showSettingsDialog();
+                            } else if (which == btDiscoverIdx) {
+                                onBtDiscoverableClick();
+                            } else if (which == btSettingsIdx) {
+                                openPhoneBtSettings();
+                            } else if (which == manualUrlIdx) {
                                 showManualUrlDialog();
                             }
                         }
@@ -2115,6 +2186,7 @@ public class MainActivity extends Activity {
         lp.leftMargin = dp(6);
         b.setLayoutParams(lp);
         b.setOnClickListener(l);
+        cliLightBtns.add(b);
         return b;
     }
 
@@ -2142,6 +2214,44 @@ public class MainActivity extends Activity {
         btn.setEnabled(true);
         btn.setBackgroundColor(Color.TRANSPARENT);
         btn.setTextColor(D_SUB);
+    }
+
+    private void styleClientSegmentButton(Button btn, boolean selected, boolean eink) {
+        if (!eink) {
+            styleDarkSegmentButton(btn, selected);
+            return;
+        }
+        btn.setEnabled(true);
+        if (selected) {
+            btn.setBackground(makeBox(L_FG, L_FG, 1, 8));
+            btn.setTextColor(L_BG);
+        } else {
+            btn.setBackgroundColor(Color.TRANSPARENT);
+            btn.setTextColor(L_FG);
+        }
+    }
+
+    private void styleClientActionButton(Button btn, boolean primary, boolean eink) {
+        if (!eink) {
+            styleDarkActionButton(btn, primary);
+            return;
+        }
+        styleButton(btn, primary, true);
+    }
+
+    private void styleClientPadButton(Button btn, boolean primary, boolean eink) {
+        if (!eink) {
+            styleDarkPadButton(btn, primary);
+            return;
+        }
+        btn.setEnabled(true);
+        if (primary) {
+            btn.setBackground(makeBox(L_BG, L_FG, 3, 14));
+            btn.setTextColor(L_FG);
+        } else {
+            btn.setBackground(makeBox(L_SOFT, L_FG, 2, 14));
+            btn.setTextColor(L_FG);
+        }
     }
 
     private void styleDarkSegmentButton(Button btn, boolean selected) {

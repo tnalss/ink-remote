@@ -36,7 +36,9 @@ Closed testing is underway ahead of the public Google Play release (12 testers �
 
 ---
 
-## Highlights (v1.3.0)
+## Highlights (v1.3.1)
+
+- **E-Ink High-Contrast Remote Theme (`Auto` / `E-Ink` / `Dark`) & Page-Key Support**: Remote mode now automatically switches to a crisp white-background, black-border E-Ink theme on detected e-readers (Onyx Boox, Palma, Hisense, InkPalm, Moaan, Hanvon, Supernote, RIDI, Crema, Meebook, Bigme, Kobo, etc.) and can be toggled manually in **Settings → Remote Theme**. Physical **`PageUp / PageDown`** keys now turn pages alongside volume keys, and the web remote footer includes a **`Theme`** toggle (saved in `localStorage`).
 
 - **4-Digit Connect Code (No Server · QR Optional)**: The reader now displays a large 4-digit pairing code above the QR code. Enter the 4 digits in the phone app (`Remote` → `Wi-Fi` → **`Code`**) to auto-connect via last IP fast-check → UDP broadcast → parallel `/24` subnet HTTP scan fallback (works even on routers/hotspots that block UDP broadcast).
 

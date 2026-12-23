@@ -900,6 +900,7 @@ public class RemoteServerService extends Service {
         String coolTxt = ko ? "차갑게" : "Cool";
         String warmTxt = ko ? "따뜻하게" : "Warm";
         String refreshTxt = ko ? "새로고침" : "Refresh";
+        String themeTxt = ko ? "테마" : "Theme";
         String stopBtnTxt = ko ? "서버 끄기" : "Stop Server";
         String needAccTxt = ko ? "리더기에서 InkRemote 접근성 권한을 켜주세요" : "Enable InkRemote Accessibility on the reader";
         String lightDisabledTxt = ko ? "리더기 설정에서 조명 버튼이 꺼져 있습니다" : "Light controls are disabled on the reader";
@@ -933,6 +934,14 @@ public class RemoteServerService extends Service {
                 + ".sbtn:active{background:#3a3a3a;}\n"
                 + ".footer{display:flex;gap:8px;}\n"
                 + ".fbtn{flex:1;height:40px;border-radius:12px;border:none;background:#141414;color:#999;font-size:13px;font-weight:600;cursor:pointer;}\n"
+                + "body.light{background:#fff;color:#000;}\n"
+                + "body.light .btn{background:#f4f4f4;color:#000;border:2px solid #000;}\n"
+                + "body.light #nextBtn{background:#fff;color:#000;border:3px solid #000;}\n"
+                + "body.light .btn:active{background:#000;color:#fff;}\n"
+                + "body.light .sub,body.light #statusBar{color:#444;}\n"
+                + "body.light #lightBar{background:#fff;border:2px solid #000;}\n"
+                + "body.light .llabel{color:#000;}\n"
+                + "body.light .sbtn,body.light .fbtn{background:#fff;color:#000;border:1.5px solid #000;}\n"
                 + "</style>\n</head>\n<body>\n"
                 + "<div class=\"wrap\" id=\"pad\">\n"
                 + "  <button class=\"btn\" id=\"prevBtn\" type=\"button\">" + prevTitle + "<span class=\"sub\">" + prevSub + "</span></button>\n"
@@ -953,6 +962,7 @@ public class RemoteServerService extends Service {
                 + "  </div>\n"
                 + "  <div class=\"footer\">\n"
                 + "    <button class=\"fbtn\" type=\"button\" onclick=\"syncState()\">" + refreshTxt + "</button>\n"
+                + "    <button class=\"fbtn\" type=\"button\" onclick=\"toggleTheme()\">" + themeTxt + "</button>\n"
                 + "    <button class=\"fbtn\" type=\"button\" onclick=\"stopRemote()\">" + stopBtnTxt + "</button>\n"
                 + "  </div>\n"
                 + "</div>\n"
@@ -963,6 +973,11 @@ public class RemoteServerService extends Service {
                 + "var bEl=document.getElementById('brightTxt');\n"
                 + "var cEl=document.getElementById('colorTxt');\n"
                 + "function vibe(){if(navigator.vibrate){try{navigator.vibrate(12);}catch(e){}}}\n"
+                + "function toggleTheme(){\n"
+                + "  var light=document.body.classList.toggle('light');\n"
+                + "  try{localStorage.setItem('inkremote_theme',light?'light':'dark');}catch(e){}\n"
+                + "}\n"
+                + "try{if(localStorage.getItem('inkremote_theme')==='light'){document.body.classList.add('light');}}catch(e){}\n"
                 + "function applyState(d){\n"
                 + "  if(!d)return;\n"
                 + "  if(typeof d.showLight==='boolean'){lbEl.style.display=d.showLight?'flex':'none';}\n"
