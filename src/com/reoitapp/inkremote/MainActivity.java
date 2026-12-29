@@ -1331,6 +1331,19 @@ public class MainActivity extends Activity {
                             renderSettingsScreen();
                         }
                     });
+            final String fixedPin = RemotePrefs.getFixedPin(this);
+            addActionRow(ctrlCard,
+                    tr("고정 연결 코드 (PIN)", "Fixed Connect Code (PIN)"),
+                    TextUtils.isEmpty(fixedPin)
+                            ? tr("랜덤 생성 (기본 · 시작마다 변경)", "Random (default · changes each start)")
+                            : tr("고정 사용 중: " + fixedPin + " (탭하여 변경·해제)", "Fixed: " + fixedPin + " (tap to edit/clear)"),
+                    eink,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            showFixedPinDialog();
+                        }
+                    });
 
             final int[] timerValues = {0, 15, 30, 60};
             String[] timerLabels = {tr("끄기", "OFF"), tr("15분", "15m"), tr("30분", "30m"), tr("60분", "60m")};
@@ -1901,6 +1914,10 @@ public class MainActivity extends Activity {
         if (autoWifi) {
             sb.append(tr(" · Wi-Fi 자동", " · Auto Wi-Fi"));
         }
+        String fixedPin = RemotePrefs.getFixedPin(this);
+        if (!TextUtils.isEmpty(fixedPin)) {
+            sb.append(tr(" · 고정 " + fixedPin, " · PIN " + fixedPin));
+        }
         sb.append(" · ").append(timeoutMin > 0 ? (timeoutMin + tr("분", "m")) : tr("타이머 끔", "No timer"));
         srvOptSummary.setText(sb.toString());
     }
@@ -2123,6 +2140,120 @@ public class MainActivity extends Activity {
         card.addView(makeThemedDialogButtons(dialog, tr("취소", "Cancel"), tr("연결", "Connect"), eink, submitAction));
         showThemedDialog(dialog, card, true);
         et.requestFocus();
+    }
+
+    private void showFixedPinDialog() {
+        final boolean eink = isServerTab || isClientEinkTheme();
+        final String curPin = RemotePrefs.getFixedPin(this);
+        final Dialog dialog = createThemedDialog();
+        LinearLayout card = makeThemedDialogCard(eink);
+
+        TextView title = new TextView(this);
+        title.setText(tr("고정 연결 코드 (PIN)", "Fixed Connect Code (PIN)"));
+        title.setTextColor(eink ? L_FG : D_FG);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(tr(
+                "숫자 4자리를 입력하면 항상 같은 코드로 시작합니다.\n비워두고 저장하면 랜덤 생성으로 돌아갑니다.",
+                "Enter 4 digits to always start with the same code.\nLeave blank and save to use random codes."));
+        sub.setTextColor(eink ? L_SUB : D_SUB);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setPadding(0, dp(4), 0, dp(14));
+        card.addView(sub);
+
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        et.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true);
+        et.setHint("0000");
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        styleThemedEditText(et, eink);
+        et.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        if (!TextUtils.isEmpty(curPin)) {
+            et.setText(curPin);
+            et.setSelection(curPin.length());
+        }
+        card.addView(et);
+
+        if (!TextUtils.isEmpty(curPin)) {
+            Button resetBtn = makeFlatButton(tr("랜덤 생성으로 되돌리기", "Reset to Random"), 0, dp(38), 13);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+            rLp.topMargin = dp(10);
+            resetBtn.setLayoutParams(rLp);
+            styleClientActionButton(resetBtn, false, eink);
+            resetBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                    applyFixedPin("");
+                }
+            });
+            card.addView(resetBtn);
+        }
+
+        final Runnable submitAction = new Runnable() {
+            @Override
+            public void run() {
+                String code = et.getText().toString().trim();
+                if (TextUtils.isEmpty(code)) {
+                    if (dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                    applyFixedPin("");
+                } else if (code.matches("\\d{4}")) {
+                    if (dialog.isShowing()) {
+                        dialog.dismiss();
+                    }
+                    applyFixedPin(code);
+                } else {
+                    showToast(tr("숫자 4자리를 입력하거나 비워두세요.", "Enter 4 digits or leave blank."));
+                }
+            }
+        };
+
+        et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitAction.run();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        card.addView(makeThemedDialogButtons(dialog, tr("취소", "Cancel"), tr("저장", "Save"), eink, submitAction));
+        showThemedDialog(dialog, card, true);
+        et.requestFocus();
+    }
+
+    private void applyFixedPin(String newPin) {
+        RemotePrefs.setFixedPin(this, newPin);
+        if (RemoteServerService.isRunning()) {
+            try {
+                Intent svc = new Intent(this, RemoteServerService.class);
+                svc.setAction(RemoteServerService.ACTION_UPDATE_PIN);
+                startService(svc);
+            } catch (Exception ignored) {
+            }
+        }
+        refreshServerUi();
+        renderSettingsScreen();
+        if (TextUtils.isEmpty(newPin)) {
+            showToast(tr("랜덤 연결 코드로 변경됨", "Switched to random code"));
+        } else {
+            showToast(tr("고정 코드 " + newPin + " 저장됨", "Fixed code " + newPin + " saved"));
+        }
     }
 
     private void connectByPairCode(final String code) {

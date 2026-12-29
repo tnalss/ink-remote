@@ -46,7 +46,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
-use crate::client::{self, RemoteAction, RemoteResult};
+use crate::client::{self, DiscoveredReader, RemoteAction, RemoteResult};
 use crate::config::{self, AppConfig};
 use crate::hotkey::{self, HotkeySpec};
 use crate::icon;
@@ -62,6 +62,7 @@ const ID_HOTKEY_NEXT: i32 = 2;
 const WM_APP_TRAY: u32 = WM_APP + 1;
 const WM_APP_SHOW_SETTINGS: u32 = WM_APP + 2;
 const WM_APP_HTTP_RESULT: u32 = WM_APP + 3;
+const WM_APP_DISCOVER_RESULT: u32 = WM_APP + 4;
 
 const BST_UNCHECKED_VAL: usize = 0;
 const BST_CHECKED_VAL: usize = 1;
@@ -75,6 +76,7 @@ const IDM_SEND_NEXT: usize = 1003;
 const IDM_TEST_CONN: usize = 1004;
 const IDM_TOGGLE_ENABLED: usize = 1005;
 const IDM_EXIT: usize = 1006;
+const IDM_DISCOVER: usize = 1007;
 
 // Settings dialog control IDs
 const IDC_EDIT_HOST: i32 = 2001;
@@ -89,6 +91,18 @@ const IDC_CHK_ENABLED: i32 = 2009;
 const IDC_LBL_STATUS: i32 = 2010;
 const IDC_BTN_SAVE: i32 = 2011;
 const IDC_BTN_HIDE: i32 = 2012;
+const IDC_BTN_DISCOVER: i32 = 2013;
+
+enum WorkerJob {
+    Http {
+        host: String,
+        pin: String,
+        action: RemoteAction,
+    },
+    Discover {
+        hint_host: String,
+    },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureTarget {
@@ -127,9 +141,10 @@ struct AppState {
     lbl_status: HWND,
     status_tone: StatusTone,
 
-    // Background HTTP worker
-    tx: Sender<(String, String, RemoteAction)>,
+    // Background worker
+    tx: Sender<WorkerJob>,
     last_result: Arc<Mutex<Option<RemoteResult>>>,
+    last_discover: Arc<Mutex<Option<Result<Vec<DiscoveredReader>, String>>>>,
 }
 
 type SharedState = Rc<RefCell<AppState>>;
@@ -470,7 +485,18 @@ unsafe fn handle_capture_key(state: &mut AppState, vk: u32) -> bool {
 }
 
 unsafe fn dispatch_action(state: &AppState, host: String, pin: String, action: RemoteAction) {
-    let _ = state.tx.send((host, pin, action));
+    let _ = state.tx.send(WorkerJob::Http { host, pin, action });
+}
+
+unsafe fn start_discover(state: &mut AppState) {
+    let raw_host = get_window_text(state.edit_host);
+    let hint_host = if raw_host.trim().is_empty() {
+        state.config.host.clone()
+    } else {
+        raw_host.trim().to_string()
+    };
+    set_status(state, "같은 Wi-Fi에서 리더기 찾는 중...", StatusTone::Normal);
+    let _ = state.tx.send(WorkerJob::Discover { hint_host });
 }
 
 unsafe fn save_and_apply(state: &mut AppState) {
@@ -579,6 +605,7 @@ unsafe fn show_tray_menu(state: &AppState) {
     let prev_txt = to_wide(&format!("이전 페이지 ({})", state.config.prev_hotkey.format()));
     let next_txt = to_wide(&format!("다음 페이지 ({})", state.config.next_hotkey.format()));
     let test_txt = to_wide("연결 테스트");
+    let discover_txt = to_wide("리더기 자동 찾기");
     let enabled_txt = to_wide("단축키 활성화");
     let exit_txt = to_wide("종료");
 
@@ -587,6 +614,7 @@ unsafe fn show_tray_menu(state: &AppState) {
     AppendMenuW(menu, MF_STRING, IDM_SEND_PREV, prev_txt.as_ptr());
     AppendMenuW(menu, MF_STRING, IDM_SEND_NEXT, next_txt.as_ptr());
     AppendMenuW(menu, MF_STRING, IDM_TEST_CONN, test_txt.as_ptr());
+    AppendMenuW(menu, MF_STRING, IDM_DISCOVER, discover_txt.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
     let chk_flag = if state.config.enabled {
         MF_CHECKED
@@ -691,6 +719,78 @@ unsafe extern "system" fn main_wnd_proc(
             }
             0
         }
+        WM_APP_DISCOVER_RESULT => {
+            if let Some(rc) = get_shared(hwnd) {
+                if let Ok(mut state) = rc.try_borrow_mut() {
+                    let res_opt = state.last_discover.lock().ok().and_then(|mut g| g.take());
+                    if let Some(res) = res_opt {
+                        match res {
+                            Ok(readers) if !readers.is_empty() => {
+                                let cur_ip = state
+                                    .config
+                                    .host
+                                    .split(':')
+                                    .next()
+                                    .unwrap_or("")
+                                    .trim();
+                                let picked = readers
+                                    .iter()
+                                    .find(|r| {
+                                        r.host.split(':').next().unwrap_or("").trim() == cur_ip
+                                    })
+                                    .unwrap_or(&readers[0])
+                                    .clone();
+
+                                state.config.host = picked.host.clone();
+                                state.config.pin = picked.pin.clone();
+                                set_window_text(state.edit_host, &picked.host);
+                                set_window_text(state.edit_pin, &picked.pin);
+
+                                let save_err = state.config.save(&state.config_path).err();
+                                let msg = if readers.len() == 1 {
+                                    format!(
+                                        "자동 찾기 완료 · {} ({} / PIN {})",
+                                        picked.model, picked.host, picked.pin
+                                    )
+                                } else {
+                                    format!(
+                                        "자동 찾기 완료 · {} 외 {}대 ({} / PIN {})",
+                                        picked.model,
+                                        readers.len() - 1,
+                                        picked.host,
+                                        picked.pin
+                                    )
+                                };
+                                if let Some(e) = save_err {
+                                    set_status(
+                                        &mut state,
+                                        &format!("{msg} (저장 실패: {e})"),
+                                        StatusTone::Warning,
+                                    );
+                                } else {
+                                    set_status(&mut state, &msg, StatusTone::Success);
+                                }
+                                update_tray_tooltip(&state, None);
+                            }
+                            Ok(_) => {
+                                let msg = "리더기를 찾지 못했습니다 (같은 Wi-Fi·서버 실행 확인)";
+                                set_status(&mut state, msg, StatusTone::Warning);
+                                let tip = format!(
+                                    "InkRemote ({} / {})\n{msg}",
+                                    state.config.host, state.config.pin
+                                );
+                                update_tray_tooltip(&state, Some(&tip));
+                            }
+                            Err(e) => {
+                                let msg = format!("자동 찾기 실패: {e}");
+                                set_status(&mut state, &msg, StatusTone::Error);
+                            }
+                        }
+                    }
+                }
+            }
+            0
+        }
         WM_COMMAND => {
             let id = wparam & 0xFFFF;
             match id {
@@ -735,6 +835,13 @@ unsafe extern "system" fn main_wnd_proc(
                                 state.config.pin.clone(),
                                 RemoteAction::CheckState,
                             );
+                        }
+                    }
+                }
+                IDM_DISCOVER => {
+                    if let Some(rc) = get_shared(hwnd) {
+                        if let Ok(mut state) = rc.try_borrow_mut() {
+                            start_discover(&mut state);
                         }
                     }
                 }
@@ -861,6 +968,7 @@ unsafe extern "system" fn settings_wnd_proc(
                 if let Ok(mut state) = rc.try_borrow_mut() {
                     match id {
                         IDC_BTN_TEST => test_connection(&mut state),
+                        IDC_BTN_DISCOVER => start_discover(&mut state),
                         IDC_BTN_CAPTURE_PREV => start_capture(&mut state, CaptureTarget::Prev),
                         IDC_BTN_CAPTURE_NEXT => start_capture(&mut state, CaptureTarget::Next),
                         IDC_BTN_RESET => {
@@ -1102,15 +1210,30 @@ unsafe fn build_settings_window(
     );
     create_ctrl(
         "STATIC",
-        "(URL 붙여넣기 시 자동 분리)",
+        "(URL 자동 분리)",
         0,
         WS_CHILD | WS_VISIBLE | SS_LEFT as u32,
-        208,
+        204,
         94,
-        200,
+        98,
         18,
         hwnd,
         0,
+        hinst,
+        dpi,
+        font_regular,
+    );
+    create_ctrl(
+        "BUTTON",
+        "자동 찾기",
+        0,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32,
+        308,
+        89,
+        100,
+        28,
+        hwnd,
+        IDC_BTN_DISCOVER,
         hinst,
         dpi,
         font_regular,
@@ -1374,18 +1497,32 @@ pub fn run() {
             ptr::null(),
         );
 
-        let (tx, rx) = mpsc::channel::<(String, String, RemoteAction)>();
+        let (tx, rx) = mpsc::channel::<WorkerJob>();
         let last_result: Arc<Mutex<Option<RemoteResult>>> = Arc::new(Mutex::new(None));
+        let last_discover: Arc<Mutex<Option<Result<Vec<DiscoveredReader>, String>>>> =
+            Arc::new(Mutex::new(None));
         let worker_result = Arc::clone(&last_result);
+        let worker_discover = Arc::clone(&last_discover);
         let worker_hwnd = main_hwnd as usize;
 
         thread::spawn(move || {
-            while let Ok((host, pin, action)) = rx.recv() {
-                let res = client::send_request(&host, &pin, action);
-                if let Ok(mut guard) = worker_result.lock() {
-                    *guard = Some(res);
+            while let Ok(job) = rx.recv() {
+                match job {
+                    WorkerJob::Http { host, pin, action } => {
+                        let res = client::send_request(&host, &pin, action);
+                        if let Ok(mut guard) = worker_result.lock() {
+                            *guard = Some(res);
+                        }
+                        PostMessageW(worker_hwnd as HWND, WM_APP_HTTP_RESULT, 0, 0);
+                    }
+                    WorkerJob::Discover { hint_host } => {
+                        let res = client::discover_readers(Some(&hint_host));
+                        if let Ok(mut guard) = worker_discover.lock() {
+                            *guard = Some(res);
+                        }
+                        PostMessageW(worker_hwnd as HWND, WM_APP_DISCOVER_RESULT, 0, 0);
+                    }
                 }
-                PostMessageW(worker_hwnd as HWND, WM_APP_HTTP_RESULT, 0, 0);
             }
         });
 
@@ -1410,6 +1547,7 @@ pub fn run() {
             status_tone: StatusTone::Normal,
             tx,
             last_result,
+            last_discover,
         }));
 
         set_shared(main_hwnd, &state);

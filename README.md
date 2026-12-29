@@ -36,7 +36,9 @@ Closed testing is underway ahead of the public Google Play release (12 testers �
 
 ---
 
-## Highlights (v1.3.3)
+## Highlights (v1.3.4)
+
+- **Fixed Reader Connect Code (PIN) & PC Hotkey Auto-Discovery**: Optionally set a fixed 4-digit PIN in Reader **Settings → Remote Controls → Fixed Connect Code (PIN)** (random by default; applies immediately while running), and use the new UDP (`8766`) **Auto-Discover** button/tray action in the Windows PC hotkey app (`pc-hotkey/`) to auto-fill IP and PIN in one click.
 
 - **Haptic Feedback Toggle**: Turn short vibration on page turns ON or OFF anytime in **Settings → Controls → Haptic Feedback**.
 - **Themed Code & URL Input Modals**: Replaced legacy popup input dialogs for the 4-digit connect code and manual URL entry with custom modal cards matching your active Dark (OLED) or E-Ink (Light) theme.

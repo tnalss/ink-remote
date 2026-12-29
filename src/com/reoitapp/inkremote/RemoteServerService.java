@@ -44,6 +44,7 @@ public class RemoteServerService extends Service {
 
     public static final String ACTION_START = "com.reoitapp.inkremote.ACTION_START";
     public static final String ACTION_STOP = "com.reoitapp.inkremote.ACTION_STOP";
+    public static final String ACTION_UPDATE_PIN = "com.reoitapp.inkremote.ACTION_UPDATE_PIN";
     public static final String ACTION_STATE_CHANGED = "com.reoitapp.inkremote.STATE_CHANGED";
     public static final int DISCOVERY_UDP_PORT = 8766;
     public static final String DISCOVER_REQ = "INK_REMOTE_DISCOVER";
@@ -168,6 +169,15 @@ public class RemoteServerService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_UPDATE_PIN.equals(action)) {
+            if (sRunning) {
+                sToken = resolvePairCode();
+                refreshNetworkState();
+            } else {
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        }
         if (!sRunning) {
             startServer();
         } else {
@@ -220,8 +230,13 @@ public class RemoteServerService extends Service {
         super.onDestroy();
     }
 
+    private String resolvePairCode() {
+        String fixed = RemotePrefs.getFixedPin(this);
+        return !TextUtils.isEmpty(fixed) ? fixed : generatePairCode();
+    }
+
     private void startServer() {
-        sToken = generatePairCode();
+        sToken = resolvePairCode();
         lastActivityMs = System.currentTimeMillis();
         sLastEventText = "";
         sPortError = 0;

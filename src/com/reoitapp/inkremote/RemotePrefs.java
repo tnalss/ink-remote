@@ -43,6 +43,7 @@ public final class RemotePrefs {
     private static final String KEY_LAST_BT_NAME = "client_last_bt_name";
     private static final String KEY_LAST_WIFI_MODEL = "client_last_wifi_model";
     private static final String KEY_PORT = "server_port";
+    private static final String KEY_FIXED_PIN = "server_fixed_pin";
 
     private RemotePrefs() {
     }
@@ -229,6 +230,25 @@ public final class RemotePrefs {
 
     public static int getPort(Context ctx) {
         return prefs(ctx).getInt(KEY_PORT, 8765);
+    }
+
+    public static String getFixedPin(Context ctx) {
+        String raw = prefs(ctx).getString(KEY_FIXED_PIN, "");
+        if (raw != null) {
+            String trimmed = raw.trim();
+            if (trimmed.matches("\\d{4}")) {
+                return trimmed;
+            }
+        }
+        return "";
+    }
+
+    public static void setFixedPin(Context ctx, String pin) {
+        String clean = (pin != null) ? pin.trim() : "";
+        if (!clean.matches("\\d{4}")) {
+            clean = "";
+        }
+        prefs(ctx).edit().putString(KEY_FIXED_PIN, clean).apply();
     }
 
     public static String getLanguage(Context ctx) {

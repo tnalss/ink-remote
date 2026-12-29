@@ -1,8 +1,18 @@
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::net::{Ipv4Addr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
+use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_millis(1500);
+pub const DISCOVERY_UDP_PORT: u16 = 8766;
+pub const DISCOVER_REQ: &str = "INK_REMOTE_DISCOVER";
+pub const DISCOVER_RESP_PREFIX: &str = "INK_REMOTE_HERE|";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredReader {
+    pub host: String,
+    pub pin: String,
+    pub model: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteAction {
@@ -195,6 +205,135 @@ fn extract_json_i64(json: &str, key: &str) -> Option<i64> {
     val[..end].parse::<i64>().ok()
 }
 
+pub fn parse_discovery_response(ip: &str, raw: &str) -> Option<DiscoveredReader> {
+    let payload = raw.trim().strip_prefix(DISCOVER_RESP_PREFIX)?;
+    let mut parts = payload.splitn(3, '|');
+    let port_str = parts.next()?.trim();
+    let pin = parts.next()?.trim();
+    let model_raw = parts.next().unwrap_or("").trim();
+
+    let port: u16 = port_str.parse().ok()?;
+    if port == 0 || pin.is_empty() {
+        return None;
+    }
+    let model = if model_raw.is_empty() {
+        "E-Reader".to_string()
+    } else {
+        model_raw.to_string()
+    };
+
+    Some(DiscoveredReader {
+        host: format!("{ip}:{port}"),
+        pin: pin.to_string(),
+        model,
+    })
+}
+
+fn extract_ipv4_from_host(host: &str) -> Option<Ipv4Addr> {
+    let trimmed = host.trim();
+    let ip_part = match trimmed.split_once(':') {
+        Some((h, _)) => h.trim(),
+        None => trimmed,
+    };
+    ip_part.parse::<Ipv4Addr>().ok()
+}
+
+fn detect_primary_local_ipv4() -> Option<Ipv4Addr> {
+    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("1.1.1.1:80").ok()?;
+    match sock.local_addr().ok()? {
+        std::net::SocketAddr::V4(addr) => {
+            let ip = *addr.ip();
+            if ip.is_loopback() || ip.is_unspecified() {
+                None
+            } else {
+                Some(ip)
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn discover_readers(hint_host: Option<&str>) -> Result<Vec<DiscoveredReader>, String> {
+    let primary_ip = detect_primary_local_ipv4();
+    let mut targets: Vec<Ipv4Addr> = vec![Ipv4Addr::BROADCAST];
+
+    if let Some(ip) = primary_ip {
+        let o = ip.octets();
+        let bcast = Ipv4Addr::new(o[0], o[1], o[2], 255);
+        if !targets.contains(&bcast) {
+            targets.push(bcast);
+        }
+    }
+    if let Some(hint_ip) = hint_host.and_then(extract_ipv4_from_host) {
+        let o = hint_ip.octets();
+        let bcast = Ipv4Addr::new(o[0], o[1], o[2], 255);
+        if !targets.contains(&bcast) {
+            targets.push(bcast);
+        }
+    }
+
+    let socket = match primary_ip {
+        Some(ip) => UdpSocket::bind((ip, 0)).or_else(|_| UdpSocket::bind("0.0.0.0:0")),
+        None => UdpSocket::bind("0.0.0.0:0"),
+    }
+    .map_err(|e| format!("UDP 소켓 열기 실패: {e}"))?;
+
+    socket
+        .set_broadcast(true)
+        .map_err(|e| format!("브로드캐스트 설정 실패: {e}"))?;
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(120)));
+
+    let mut found: Vec<DiscoveredReader> = Vec::new();
+    let mut buf = [0u8; 256];
+    let req = DISCOVER_REQ.as_bytes();
+
+    for round in 0..2 {
+        for target_ip in &targets {
+            let dest = SocketAddrV4::new(*target_ip, DISCOVERY_UDP_PORT);
+            let _ = socket.send_to(req, dest);
+        }
+
+        let round_deadline = Instant::now() + Duration::from_millis(450);
+        let mut quick_finish_at: Option<Instant> = None;
+
+        while Instant::now() < round_deadline {
+            if let Some(end) = quick_finish_at {
+                if Instant::now() >= end {
+                    break;
+                }
+            }
+            match socket.recv_from(&mut buf) {
+                Ok((len, src)) => {
+                    let text = String::from_utf8_lossy(&buf[..len]);
+                    let src_ip = src.ip().to_string();
+                    if let Some(reader) = parse_discovery_response(&src_ip, &text) {
+                        if let Some(existing) = found.iter_mut().find(|r| r.host == reader.host) {
+                            *existing = reader;
+                        } else {
+                            found.push(reader);
+                        }
+                        if round == 0 && quick_finish_at.is_none() {
+                            quick_finish_at = Some(Instant::now() + Duration::from_millis(150));
+                        }
+                    }
+                }
+                Err(_) => {
+                    if quick_finish_at.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if !found.is_empty() {
+            break;
+        }
+    }
+
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +376,45 @@ mod tests {
         let raw = "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true}";
         assert_eq!(parse_response(RemoteAction::Prev, raw).message, "< 이전 전송 완료");
         assert_eq!(parse_response(RemoteAction::Next, raw).message, "다음 > 전송 완료");
+    }
+
+    #[test]
+    fn parses_discovery_response_full() {
+        let reader =
+            parse_discovery_response("192.168.0.147", "INK_REMOTE_HERE|8765|5551|RIDIPAPER")
+                .expect("should parse discovery response");
+        assert_eq!(reader.host, "192.168.0.147:8765");
+        assert_eq!(reader.pin, "5551");
+        assert_eq!(reader.model, "RIDIPAPER");
+    }
+
+    #[test]
+    fn parses_discovery_response_without_model() {
+        let reader = parse_discovery_response("10.0.0.9", "INK_REMOTE_HERE|8765|1234")
+            .expect("should parse discovery response without model");
+        assert_eq!(reader.host, "10.0.0.9:8765");
+        assert_eq!(reader.pin, "1234");
+        assert_eq!(reader.model, "E-Reader");
+    }
+
+    #[test]
+    fn rejects_invalid_discovery_response() {
+        assert!(parse_discovery_response("192.168.0.2", "OTHER|8765|5551|X").is_none());
+        assert!(parse_discovery_response("192.168.0.2", "INK_REMOTE_HERE|abc|5551|X").is_none());
+        assert!(parse_discovery_response("192.168.0.2", "INK_REMOTE_HERE|0|5551|X").is_none());
+        assert!(parse_discovery_response("192.168.0.2", "INK_REMOTE_HERE|8765||X").is_none());
+    }
+
+    #[test]
+    fn extracts_ipv4_from_host() {
+        assert_eq!(
+            extract_ipv4_from_host("192.168.0.147:8765"),
+            Some(Ipv4Addr::new(192, 168, 0, 147))
+        );
+        assert_eq!(
+            extract_ipv4_from_host("192.168.0.147"),
+            Some(Ipv4Addr::new(192, 168, 0, 147))
+        );
+        assert_eq!(extract_ipv4_from_host("invalid"), None);
     }
 }
