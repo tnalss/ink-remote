@@ -21,3 +21,6 @@ local.properties
 build-gradle/
 *.aab
 *.p12
+pc-hotkey/target/
+pc-hotkey/config.ini
+*.exe

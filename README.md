@@ -79,6 +79,11 @@ adb install -r ./InkRemote.apk
 1. On the **e-reader**, open `InkRemote` (`Reader` tab) and tap **`Start`**, then **`Home`** and open your book. *(On Android 7.0+ without root, enable Accessibility when prompted.)*
 2. On your **Android phone**, switch to **`Remote` → `Wi-Fi`** and tap **`Find`** to auto-connect, or tap **`Code`** and enter the 4-digit code shown on the reader. On **iPhone**, scan the QR code with the camera to open the web remote.
 
+### C. Windows PC Hotkey Remote *(Optional · Same Wi-Fi)*
+A lightweight Windows system-tray companion app ([`pc-hotkey/`](pc-hotkey/README.md)) lets you turn pages on the reader using global PC hotkeys (`PageUp` / `PageDown`, customizable) without keeping a browser open.
+1. Start Wi-Fi mode on your e-reader.
+2. Run `inkremote-hotkey.exe`, click the tray icon, and enter the reader address (IP:port or URL) and PIN.
+
 ---
 
 ## Building from Source
@@ -96,6 +101,15 @@ For the **Google Play Store remote-only App Bundle** (`playstore/AndroidManifest
 ```bash
 ./gradlew bundleRelease
 ```
+
+For the **Windows PC global-hotkey tray app** (`pc-hotkey/`), build with Rust:
+
+```bash
+cd pc-hotkey
+cargo build --release
+```
+
+Outputs a standalone executable at `pc-hotkey/target/release/inkremote-hotkey.exe`.
 
 ---
 

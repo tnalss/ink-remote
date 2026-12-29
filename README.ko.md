@@ -79,6 +79,11 @@ adb install -r ./InkRemote.apk
 1. **리더기**에서 `InkRemote` (`리더기` 탭)를 열고 **`시작`** → **`홈으로`** 를 누른 뒤 독서 앱을 엽니다. *(무루트 Android 7.0+ 기기는 상단 `권한 켜기`로 접근성 활성화)*
 2. **안드로이드 폰**은 `리모컨` → `Wi-Fi` → **`찾기`** 로 자동 연결하거나, **`코드`** 를 눌러 리더기 화면의 4자리 숫자를 입력합니다. **아이폰**은 카메라로 QR 코드를 찍어 브라우저에서 조작합니다.
 
+### C. Windows PC 단축키 리모컨 *(선택 · 같은 Wi-Fi)*
+브라우저를 띄우지 않고 Windows PC의 전역 단축키(`PageUp` / `PageDown`, 사용자 지정 가능)로 리더기 페이지를 넘길 수 있는 초경량 트레이 앱 소스가 [`pc-hotkey/`](pc-hotkey/README.md)에 포함되어 있습니다.
+1. 리더기에서 Wi-Fi 모드를 시작합니다.
+2. `inkremote-hotkey.exe`를 실행하고 트레이 아이콘을 클릭해 리더기 주소(IP:포트 또는 URL)와 PIN을 입력합니다.
+
 ---
 
 ## 소스에서 직접 빌드하기
@@ -94,6 +99,15 @@ python scripts/build.py
 ```bash
 ./gradlew bundleRelease
 ```
+
+**Windows PC 전역 단축키 트레이 앱**(`pc-hotkey/`)은 Rust로 빌드합니다:
+
+```bash
+cd pc-hotkey
+cargo build --release
+```
+
+빌드 결과물은 `pc-hotkey/target/release/inkremote-hotkey.exe`에 생성됩니다.
 
 ---
 
